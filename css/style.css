@@ -515,3 +515,14 @@ table.xl tr.new td { background: #f6fbf7; }
 @media (max-width: 680px) {
   .cal-hol { font-size: 0; }
 }
+
+/* ---------- 분기 · 누적 명단 ---------- */
+.mode-box { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.mode-opt { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.mode-opt input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+.mode-opt span { display: flex; flex-direction: column; gap: 2px; }
+.mode-opt small { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.mode-opt:has(input:checked) { border-color: var(--primary); background: var(--done); }
+.reg-counts { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: baseline; }
+.reg-counts b { font-size: 20px; }
+.reg-total { border-left: 2px solid var(--line); padding-left: 14px; }

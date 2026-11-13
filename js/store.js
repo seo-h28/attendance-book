@@ -24,6 +24,8 @@ export function load() {
   }
   // 색깔 기능 이전에 만든 수업에도 색을 정해 준다
   for (const n of programNames()) if (state.programs[n].color == null) state.programs[n].color = freeColor(n);
+  // 분기 기능 이전에 만든 수업은 이번 달을 분기 시작으로 본다 (담당자가 바꿀 수 있음)
+  for (const n of programNames()) if (!state.programs[n].quarter) state.programs[n].quarter = thisMonth();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   return state;
 }
@@ -137,7 +139,7 @@ export function colorOf(name) {
 
 export function ensureProgram(name, init = {}) {
   if (!state.programs[name] || state.programs[name].deleted) {
-    state.programs[name] = { days: [], times: {}, teacher: '', off: [], color: freeColor(name), ...init, u: Date.now() };
+    state.programs[name] = { days: [], times: {}, teacher: '', off: [], color: freeColor(name), quarter: thisMonth(), ...init, u: Date.now() };
   }
   return state.programs[name];
 }
@@ -159,6 +161,58 @@ export function offReason(name, date) {
   if (p.off?.includes(date)) return '휴강';
   if (state.holidaysOff && !p.holidayClass) return holidayName(date);
   return null;
+}
+
+/* ---------- 분기 ----------
+ * 수업마다 분기 시작 달(quarter, 'YYYY-MM')이 있고, 그 달부터 3개월이 한 분기다.
+ * 분기 안에서는 명단 파일을 불러올 때마다 사람이 누적되고,
+ * 담당자가 [분기 완료]를 누르면 명단을 비우고 다음 분기로 넘어간다.
+ */
+export const thisMonth = () => dateKey().slice(0, 7);
+export function addMonths(ym, k) {
+  const [y, m] = ym.split('-').map(Number);
+  return dateKey(new Date(y, m - 1 + k, 1)).slice(0, 7);
+}
+export const monthLabel = (ym) => `${Number(ym.slice(5, 7))}월`;
+
+/** {start, months:[3개월], end, label:'12월~2월', index: 지금이 몇 번째 달(0~2, 밖이면 -1)} */
+export function quarterOf(name) {
+  const start = state.programs[name]?.quarter || thisMonth();
+  const months = [0, 1, 2].map((k) => addMonths(start, k));
+  const now = thisMonth();
+  const yearOf = (ym) => ym.slice(0, 4);
+  const label = `${yearOf(months[0]) !== yearOf(now) || yearOf(months[2]) !== yearOf(months[0]) ? `${yearOf(months[0]).slice(2)}년 ` : ''}${monthLabel(months[0])}~${yearOf(months[2]) !== yearOf(months[0]) ? `${yearOf(months[2]).slice(2)}년 ` : ''}${monthLabel(months[2])}`;
+  return { start, months, end: months[2], label, index: months.indexOf(now), over: now > months[2] };
+}
+
+/** 그분이 등록한 달 (예전 데이터는 분기 시작 달로 본다) */
+export const joinedOf = (m) => m.joined || state.programs[m.program]?.quarter || '0000-00';
+
+/** 이번 분기 등록 현황: [{month, count}] 3개월 + 합계 */
+export function registrationCounts(name) {
+  const q = quarterOf(name);
+  const counts = q.months.map((month) => ({ month, count: 0 }));
+  for (const m of membersOf(name)) {
+    let i = q.months.indexOf(joinedOf(m));
+    if (i < 0) i = joinedOf(m) < q.start ? 0 : 2;
+    counts[i].count++;
+  }
+  return { counts, total: counts.reduce((a, c) => a + c.count, 0) };
+}
+
+/** 분기 완료: 지금 명단을 비우고(출석 기록은 남김) 다음 분기로 */
+export function completeQuarter(name) {
+  const now = Date.now();
+  const q = quarterOf(name);
+  let n = 0;
+  for (const m of Object.values(state.members)) {
+    if (m.program === name && m.active) { Object.assign(m, { active: false, u: now }); n++; }
+  }
+  // 다음 분기: 원래 분기 다음 달부터. 분기가 한참 지났으면 이번 달부터
+  let next = addMonths(q.start, 3);
+  if (next < thisMonth() && !q.months.includes(thisMonth())) next = thisMonth();
+  updateProgram(name, { quarter: next });
+  return { members: n, next };
 }
 
 /* 요일별 수업 시간: times = {요일번호: '10:40-11:30'}. 예전 데이터의 time 은 모든 요일 공통 시간으로 본다. */
@@ -206,7 +260,7 @@ export function duplicateNames(members) {
 export function addMember(program, name, last4, extra = false) {
   ensureProgram(program);
   const id = memberId(program, name, last4);
-  state.members[id] = { id, program, name, last4, active: true, extra, u: Date.now() };
+  state.members[id] = { id, program, name, last4, active: true, extra, joined: thisMonth(), u: Date.now() };
   save();
   return state.members[id];
 }
@@ -237,17 +291,21 @@ export function renameMember(id, name, last4) {
 
 export function removeMember(id) {
   const m = state.members[id];
-  if (m) Object.assign(m, { active: false, u: Date.now() });
+  // removed: 담당자가 직접 뺀 분 (분기 완료로 끝난 분과 구분해 출석부에서 빼기 위함)
+  if (m) Object.assign(m, { active: false, removed: true, u: Date.now() });
   save();
 }
 
 /**
- * 명단 적용: 선택한 프로그램의 명단을 새 명단으로 교체한다.
- * 빠진 사람은 '비활성'으로만 바꾸고 지난 출석 기록은 그대로 남긴다.
+ * 명단 적용.
+ * - mode 'add' (기본): 이번 분기 명단에 새로 온 분만 더한다. 이미 있는 분은 그대로 (누적).
+ * - mode 'replace': 파일에 없는 분은 명단에서 뺀다. 지난 출석 기록은 그대로 남긴다.
+ * joined: {수업: 'YYYY-MM'} 새로 더해지는 분의 등록 달
  */
-export function applyRoster(roster /* {program: [{name,last4}]} */) {
+export function applyRoster(roster /* {program: [{name,last4}]} */, { mode = 'add', joined = {} } = {}) {
   const now = Date.now();
   let added = 0;
+  let kept = 0;
   let removed = 0;
   for (const [program, people] of Object.entries(roster)) {
     ensureProgram(program);
@@ -256,18 +314,23 @@ export function applyRoster(roster /* {program: [{name,last4}]} */) {
       const id = memberId(program, p.name, p.last4);
       keep.add(id);
       const prev = state.members[id];
-      if (!prev || !prev.active) added++;
-      state.members[id] = { id, program, name: p.name, last4: p.last4, active: true, extra: false, u: now };
+      if (prev?.active) {
+        kept++;
+        continue;
+      }
+      added++;
+      state.members[id] = { id, program, name: p.name, last4: p.last4, active: true, extra: false, joined: joined[program] || thisMonth(), u: now };
     }
+    if (mode !== 'replace') continue;
     for (const m of Object.values(state.members)) {
       if (m.program === program && m.active && !keep.has(m.id)) {
-        Object.assign(m, { active: false, u: now });
+        Object.assign(m, { active: false, removed: true, u: now });
         removed++;
       }
     }
   }
   save();
-  return { added, removed };
+  return { added, kept, removed };
 }
 
 /* ---------- 출석 ---------- */

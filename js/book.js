@@ -1,6 +1,6 @@
 // 출석부 엑셀 만들기 (월별 또는 분기별)
 import { S, colName, writeXlsx } from './xlsx.js';
-import { state, membersOf, duplicateNames, getRecord, dateKey, parseDate, WEEKDAYS, exportData, scheduleText, offReason } from './store.js';
+import { state, membersOf, duplicateNames, getRecord, dateKey, parseDate, WEEKDAYS, exportData, scheduleText, offReason, joinedOf, monthLabel, quarterOf, addMonths } from './store.js';
 import { backupSheet } from './roster.js';
 
 /** 기간 안의 수업 날짜: 수업 요일 + 실제 출석 기록이 있는 날 */
@@ -33,6 +33,21 @@ export function sessions(program, startMonth, months) {
   return { dates, held, offCount: dates.length - held.length };
 }
 
+/** '등록 16명 (12월 10 · 1월 2 · 2월 4)' */
+function registrationText(members, startMonth, months) {
+  const byMonth = {};
+  for (const mb of members) {
+    let j = joinedOf(mb);
+    if (j < startMonth) j = startMonth; // 기간 전에 등록한 분은 첫 달로
+    byMonth[j] = (byMonth[j] || 0) + 1;
+  }
+  const parts = [...Array(months).keys()]
+    .map((k) => addMonths(startMonth, k))
+    .filter((m) => byMonth[m])
+    .map((m) => `${monthLabel(m)} ${byMonth[m]}`);
+  return `등록 ${members.length}명` + (months > 1 && parts.length > 1 ? ` (${parts.join(' · ')})` : '');
+}
+
 function programSheet(program, startMonth, months) {
   const p = state.programs[program] || { days: [], off: [] };
   const dates = classDates(program, startMonth, months);
@@ -41,9 +56,17 @@ function programSheet(program, startMonth, months) {
   const off = new Set(dates.filter((d) => why[d]));
   const heldCount = sessions(program, startMonth, months).held.length;
   // 현재 명단 + 기간 안에 출석 기록이 있는 예전 명단
-  const members = membersOf(program, { includeInactive: true }).filter(
-    (mb) => mb.active || dates.some((d) => getRecord(d, mb.id)),
-  );
+  // 이 기간의 명단: 출석 기록이 있는 분 + 기간 안에 등록한 분(분기 완료로 끝난 분 포함)
+  // 담당자가 직접 뺀 분은 출석 기록이 있을 때만 남긴다. 등록한 달 순서, 같은 달은 가나다순.
+  const endMonth = addMonths(startMonth, months - 1);
+  const members = membersOf(program, { includeInactive: true })
+    .filter((mb) => {
+      if (dates.some((d) => getRecord(d, mb.id))) return true;
+      if (mb.removed) return false;
+      const j = joinedOf(mb);
+      return j <= endMonth && (mb.active || j >= startMonth);
+    })
+    .sort((a, b) => joinedOf(a).localeCompare(joinedOf(b)) || a.name.localeCompare(b.name, 'ko') || a.last4.localeCompare(b.last4));
   const dup = duplicateNames(members);
 
   const [y, m] = startMonth.split('-').map(Number);
@@ -53,7 +76,7 @@ function programSheet(program, startMonth, months) {
       ? `${y}년 ${m}월`
       : `${y}년 ${m}월 ~ ${lastMonth.getFullYear() !== y ? lastMonth.getFullYear() + '년 ' : ''}${lastMonth.getMonth() + 1}월`;
 
-  const FIRST = 3; // 번호, 이름, 구분
+  const FIRST = 4; // 번호, 이름, 구분, 등록
   const totalCol = FIRST + dates.length;
   const rows = [];
   const merges = [];
@@ -64,16 +87,16 @@ function programSheet(program, startMonth, months) {
   const info = [
     scheduleText(p),
     p.teacher ? `${p.teacher} 강사` : '',
-    `등록 ${members.filter((x) => x.active).length}명`,
+    registrationText(members, startMonth, months),
     `수업 ${heldCount}회` + (dates.length - heldCount ? ` (휴강·공휴일 ${dates.length - heldCount}회 제외)` : ''),
   ].filter(Boolean);
   rows[1] = [{ v: info.join('  /  '), s: S.info }];
   merges.push(`A2:${lastColName}2`);
 
   // 3행: 월, 4행: 일(요일)
-  const head1 = [{ v: '번호', s: S.header }, { v: '이름', s: S.header }, { v: '구분', s: S.header }];
-  const head2 = [{ v: '', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }];
-  merges.push('A3:A4', 'B3:B4', 'C3:C4');
+  const head1 = [{ v: '번호', s: S.header }, { v: '이름', s: S.header }, { v: '구분', s: S.header }, { v: '등록', s: S.header }];
+  const head2 = [{ v: '', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }];
+  merges.push('A3:A4', 'B3:B4', 'C3:C4', 'D3:D4');
   let i = 0;
   while (i < dates.length) {
     const month = dates[i].slice(0, 7);
@@ -95,8 +118,9 @@ function programSheet(program, startMonth, months) {
   members.forEach((mb, n) => {
     const row = [
       { v: n + 1, s: S.center },
-      { v: mb.name + (mb.active ? '' : ' (취소)') + (mb.extra ? ' *' : ''), s: S.left },
+      { v: mb.name + (mb.removed ? ' (취소)' : '') + (mb.extra ? ' *' : ''), s: S.left },
       { v: dup.has(mb.name) ? mb.last4 : '', s: S.center },
+      { v: monthLabel(joinedOf(mb)), s: S.center },
     ];
     let total = 0;
     dates.forEach((d, k) => {
@@ -108,7 +132,7 @@ function programSheet(program, startMonth, months) {
     rows.push(row);
   });
 
-  const sum = [{ v: '', s: S.header }, { v: '출석 인원', s: S.header }, { v: '', s: S.header }];
+  const sum = [{ v: '', s: S.header }, { v: '출석 인원', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }];
   dates.forEach((d, k) => {
     sum[FIRST + k] = { v: members.filter((mb) => getRecord(d, mb.id)).length, s: S.total };
   });
@@ -126,7 +150,7 @@ function programSheet(program, startMonth, months) {
     rows,
     merges,
     heights,
-    cols: [5, 11, 6, ...dates.map(() => 4.5), 6],
+    cols: [5, 11, 6, 6, ...dates.map(() => 4.5), 6],
     freeze: [FIRST, 4],
     print: true,
     printTitleRows: 4,
@@ -134,8 +158,13 @@ function programSheet(program, startMonth, months) {
 }
 
 /** 출석부 엑셀 Blob. 숨김 시트에 이 기기의 전체 기록이 백업으로 함께 들어간다. */
+/**
+ * startMonth 가 'quarter' 이면 수업마다 자기 분기(3개월)로 만든다.
+ * (수업마다 분기가 다를 수 있음: 1~3월, 12~2월 …)
+ */
 export function buildBook(programs, startMonth, months) {
-  const sheets = programs.map((p) => programSheet(p, startMonth, months));
+  const sheets = programs.map((p) =>
+    startMonth === 'quarter' ? programSheet(p, quarterOf(p).start, 3) : programSheet(p, startMonth, months));
   sheets.push(backupSheet(exportData()));
   return writeXlsx(sheets);
 }

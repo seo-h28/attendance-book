@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -28,7 +28,7 @@ function h(tag, props = {}, ...children) {
 let toastTimer;
 function toast(text, { undo, info } = {}) {
   const t = document.getElementById('toast');
-  t.replaceChildren(h('span', {}, text), undo && h('button', { onclick: () => { undo(); hideToast(); } }, '취소'));
+  t.replaceChildren(...[h('span', {}, text), undo && h('button', { onclick: () => { undo(); hideToast(); } }, '취소')].filter(Boolean));
   t.className = 'show' + (info ? ' info' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, undo ? 4000 : 2500);
@@ -176,7 +176,7 @@ const ui = {
   gridMonth: dateKey().slice(0, 7),
   bookProgram: '',
   bookMonth: dateKey().slice(0, 7),
-  bookMonths: 1,
+  bookMonths: 0, // 0 = 수업별 이번 분기
 };
 
 const app = document.getElementById('app');
@@ -573,31 +573,70 @@ async function importFile() {
     used.add(c);
     return c;
   };
+  const quarters = {}; // 새 수업의 분기 시작 달
+  const joined = {}; // 이번 파일로 새로 들어오는 분의 등록 달
+  let mode = 'add';
+  const modeBox = h('div', { class: 'mode-box' },
+    [['add', '이번 분기 명단에 추가 (누적)', '이미 있는 분은 그대로 두고, 새로 등록한 분만 더합니다. 달마다 추가 접수 명단을 불러올 때 쓰세요.'],
+      ['replace', '이 파일 명단으로 바꾸기', '파일에 없는 분은 명단에서 빠집니다. 명단을 처음부터 다시 맞출 때만 쓰세요.']]
+      .map(([v, title, desc]) => h('label', { class: 'mode-opt' },
+        h('input', { type: 'radio', name: 'import-mode', value: v, checked: v === mode, onchange: () => (mode = v) }),
+        h('span', {}, h('b', {}, title), h('small', {}, desc)))));
+
+  // 분기 3개월 중 몇 월 등록분인지 고르는 칸
+  const joinSelect = (p, start) => {
+    const months = [0, 1, 2].map((k) => store.addMonths(start, k));
+    const now = store.thisMonth();
+    joined[p] = months.includes(now) ? now : now < months[0] ? months[0] : months[2];
+    return h('select', { class: 'input', onchange: (e) => (joined[p] = e.target.value) },
+      months.map((m, k) => h('option', { value: m, selected: m === joined[p] }, `${store.monthLabel(m)} 등록 (${k + 1}개월차)`)));
+  };
+
   const body = h('div', {},
-    h('p', { class: 'help' }, `'${file.name}'에서 찾은 수업입니다. 체크한 수업은 명단이 이 파일 내용으로 바뀝니다. 지난 출석 기록은 그대로 남습니다.`),
+    h('p', { class: 'help' }, `'${file.name}'에서 찾은 수업입니다. 지난 출석 기록은 어느 경우든 그대로 남습니다.`),
+    modeBox,
     h('div', { style: 'display:flex;flex-direction:column;gap:8px;margin:12px 0' },
       programs.map((p) => {
         const exists = state.programs[p] && !state.programs[p].deleted;
-        const before = store.membersOf(p).length;
+        const current = exists ? store.membersOf(p) : [];
+        const have = new Set(current.map((m) => m.id));
+        const fresh = roster[p].filter((x) => !have.has(store.memberId(p, x.name, x.last4))).length;
         const cb = h('input', { type: 'checkbox', checked: true, style: 'width:24px;height:24px' });
         checks[p] = cb;
         if (!exists) colors[p] = nextColor();
+        const q = exists ? store.quarterOf(p) : null;
+        const joinWrap = h('span', {}, joinSelect(p, exists ? q.start : store.thisMonth()));
+        if (!exists) quarters[p] = store.thisMonth();
         return h('div', { class: 'import-row' },
-          h('label', { style: 'display:flex;gap:12px;align-items:center;font-size:19px' },
-            cb, h('b', {}, p), h('span', { class: 'help', style: 'margin:0' }, `${roster[p].length}명` + (exists ? ` (지금 ${before}명)` : ' (새 수업)'))),
+          h('label', { style: 'display:flex;gap:12px;align-items:center;font-size:19px;flex-wrap:wrap' },
+            cb, h('b', {}, p),
+            h('span', { class: 'help', style: 'margin:0' }, exists
+              ? `파일 ${roster[p].length}명 · 새로 추가 ${fresh}명 (지금 ${current.length}명)`
+              : `파일 ${roster[p].length}명 (새 수업)`)),
+          h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
+            exists
+              ? h('span', { class: 'help', style: 'margin:0' }, `분기 ${q.label}`)
+              : h('label', { class: 'help', style: 'margin:0;display:flex;gap:6px;align-items:center' }, '분기 시작',
+                h('input', { type: 'month', class: 'input', value: quarters[p], onchange: (e) => {
+                  if (!e.target.value) return;
+                  quarters[p] = e.target.value;
+                  joinWrap.replaceChildren(joinSelect(p, quarters[p]));
+                } })),
+            joinWrap),
+          exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `이 수업의 분기(${q.label})가 끝났습니다. 새 분기 명단이면 먼저 [명단 · 수업]에서 [분기 완료]를 눌러 주세요.`),
           !exists && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             h('span', { class: 'help', style: 'margin:0' }, '색깔'),
             swatches(colors[p], (i) => (colors[p] = i))));
       })),
-    notes.length && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
+    notes.length > 0 && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
     h('p', { class: 'help' }, '생년월일·금액·결제 정보는 읽지 않고, 전화번호도 뒷 4자리만 이 기기에 저장합니다.'));
   const ok = await modal('명단 불러오기', body, [{ label: '취소', value: false }, { label: '명단 적용', value: true, primary: true }]);
   if (!ok) return;
   const chosen = Object.fromEntries(programs.filter((p) => checks[p].checked).map((p) => [p, roster[p]]));
   if (!Object.keys(chosen).length) return;
-  for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p] });
-  const r = store.applyRoster(chosen);
-  toast(`명단 적용 완료 (추가 ${r.added}명, 빠짐 ${r.removed}명)`, { info: true });
+  for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p] });
+  const r = store.applyRoster(chosen, { mode, joined });
+  toast(`명단 적용 완료: 새로 추가 ${r.added}명` + (r.kept ? `, 이미 있음 ${r.kept}명` : '') + (r.removed ? `, 빠짐 ${r.removed}명` : ''), { info: true });
   render();
 }
 
@@ -698,6 +737,7 @@ function programBox(name) {
         upcomingOff.length
           ? `다가오는 휴강 ${upcomingOff.length}일: ${upcomingOff.slice(0, 6).map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`).join(', ')}${upcomingOff.length > 6 ? ' …' : ''}`
           : '다가오는 휴강일 없음')),
+    ...quarterRows(name).filter(Boolean),
     h('div', { class: 'row' },
       h('span', { class: 'label' }, '수업 횟수'),
       h('span', { class: 'help', style: 'margin:0' }, monthCounts(name))),
@@ -715,6 +755,51 @@ function programBox(name) {
         }
       } }, '수업 삭제')));
   return box;
+}
+
+/** 분기 · 등록 현황(1~3개월차) · 분기 완료 */
+function quarterRows(name) {
+  const q = store.quarterOf(name);
+  const { counts, total } = store.registrationCounts(name);
+  const startInput = h('input', { type: 'month', class: 'input', value: q.start, 'aria-label': '분기 시작 달',
+    onchange: (e) => { if (e.target.value) { store.updateProgram(name, { quarter: e.target.value }); render(); } } });
+  return [
+    h('div', { class: 'row' },
+      h('span', { class: 'label' }, '분기'),
+      h('b', {}, q.label),
+      h('span', { class: 'help', style: 'margin:0' }, q.index >= 0 ? `(지금 ${q.index + 1}개월차)` : q.over ? '(분기 끝남)' : '(분기 시작 전)'),
+      h('label', { class: 'help', style: 'margin:0;display:flex;gap:6px;align-items:center' }, '시작 달', startInput),
+      h('button', { class: 'btn small', onclick: () => completeQuarterDialog(name) }, '분기 완료')),
+    q.over && h('p', { class: 'notes', style: 'margin:8px 0 0' }, `분기(${q.label})가 끝났습니다. 출석부를 저장한 뒤 [분기 완료]를 눌러 다음 분기를 시작해 주세요.`),
+    h('div', { class: 'row' },
+      h('span', { class: 'label' }, '등록 현황'),
+      h('div', { class: 'reg-counts' },
+        counts.map((c, k) => h('span', {}, `${k + 1}개월차(${store.monthLabel(c.month)}) `, h('b', {}, c.count), '명')),
+        h('span', { class: 'reg-total' }, '총 ', h('b', {}, total), '명'))),
+  ];
+}
+
+async function completeQuarterDialog(name) {
+  const q = store.quarterOf(name);
+  const { total } = store.registrationCounts(name);
+  const next = store.addMonths(q.start, 3);
+  const body = h('div', {},
+    h('p', { class: 'msg' }, `${name} 분기(${q.label})를 마칠까요?`),
+    h('ul', { class: 'help', style: 'padding-left:20px;line-height:1.8' },
+      h('li', {}, `지금 명단 ${total}명이 비워지고, 다음 분기(${store.monthLabel(next)}부터)가 시작됩니다.`),
+      h('li', {}, '지난 출석 기록과 이번 분기 출석부는 그대로 남습니다.'),
+      h('li', {}, '다음 분기 명단은 [명단 엑셀 불러오기]로 새로 넣어 주세요.')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => {
+        download(buildBook([name], q.start, 3), `${store.isDemo ? '체험_' : ''}출석부_${name}_${q.start.replace('-', '년')}월부터3개월.xlsx`);
+        store.markExported();
+        toast('이번 분기 출석부를 저장했습니다', { info: true });
+      } }, '이번 분기 출석부 먼저 저장')));
+  const ok = await modal('분기 완료', body, [{ label: '취소', value: false }, { label: '분기 완료', value: true, danger: true }]);
+  if (!ok) return;
+  const r = store.completeQuarter(name);
+  toast(`${name}: 다음 분기(${store.monthLabel(r.next)}부터)를 시작했습니다`, { info: true });
+  render();
 }
 
 /** '11월 8회(공휴일 등 1회 제외) · 12월 9회 · 1월 8회' */
@@ -956,12 +1041,15 @@ function tabExport(panel) {
           h('select', { onchange: (e) => (ui.bookProgram = e.target.value) },
             h('option', { value: '' }, '전체 수업'),
             names.map((n) => h('option', { value: n, selected: n === ui.bookProgram }, n)))),
-        h('label', { class: 'field' }, '시작 달',
-          h('input', { type: 'month', value: ui.bookMonth, onchange: (e) => e.target.value && (ui.bookMonth = e.target.value) })),
         h('label', { class: 'field' }, '기간',
-          h('select', { onchange: (e) => (ui.bookMonths = Number(e.target.value)) },
+          h('select', { onchange: (e) => { ui.bookMonths = Number(e.target.value); render(); } },
+            h('option', { value: '0', selected: ui.bookMonths === 0 }, '수업별 이번 분기 (3개월)'),
             h('option', { value: '1', selected: ui.bookMonths === 1 }, '1개월'),
-            h('option', { value: '3', selected: ui.bookMonths === 3 }, '3개월 (분기)')))),
+            h('option', { value: '3', selected: ui.bookMonths === 3 }, '3개월 (시작 달 직접 선택)'))),
+        ui.bookMonths !== 0 && h('label', { class: 'field' }, '시작 달',
+          h('input', { type: 'month', value: ui.bookMonth, onchange: (e) => e.target.value && (ui.bookMonth = e.target.value) }))),
+      ui.bookMonths === 0 && h('p', { class: 'help' }, '수업마다 자기 분기로 만듭니다: ' +
+        names.map((n) => `${n} ${store.quarterOf(n).label}`).join(', ')),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', disabled: !names.length, onclick: saveBook }, '출석부 엑셀 저장')),
       h('p', { class: stale ? 'notes' : 'help' }, `마지막 저장: ${fmtTime(state.lastExport)}` + (stale ? ' — 기기 고장에 대비해 2주에 한 번은 저장해 두세요.' : ''))),
@@ -979,9 +1067,12 @@ function tabExport(panel) {
 function saveBook() {
   const names = store.programNames();
   const programs = ui.bookProgram && names.includes(ui.bookProgram) ? [ui.bookProgram] : names;
-  const blob = buildBook(programs, ui.bookMonth, ui.bookMonths);
-  const [y, m] = ui.bookMonth.split('-');
-  const period = ui.bookMonths === 1 ? `${y}년${Number(m)}월` : `${y}년${Number(m)}월부터3개월`;
+  const quarterMode = ui.bookMonths === 0;
+  const blob = quarterMode ? buildBook(programs, 'quarter') : buildBook(programs, ui.bookMonth, ui.bookMonths);
+  const [y, m] = (quarterMode && programs.length === 1 ? store.quarterOf(programs[0]).start : ui.bookMonth).split('-');
+  const period = quarterMode
+    ? programs.length === 1 ? `${y}년${Number(m)}월부터분기` : '이번분기'
+    : ui.bookMonths === 1 ? `${y}년${Number(m)}월` : `${y}년${Number(m)}월부터3개월`;
   const now = new Date();
   const stamp = `${dateKey(now).replace(/-/g, '')}-${store.timeStr(now).replace(':', '')}`;
   const who = state.device ? `_${state.device.replace(/[\\/:*?"<>|\s]/g, '')}` : '';
