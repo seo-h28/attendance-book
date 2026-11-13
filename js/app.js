@@ -2,12 +2,12 @@ import { KEYPAD, matchName } from './hangul.js';
 import * as store from './store.js';
 import { state, WEEKDAYS, dateKey, dateLabel } from './store.js';
 import { readFile, parseRoster, findBackup } from './roster.js';
-import { buildBook, rosterTemplate, rosterSheet, download, classDates, sessions } from './book.js';
+import { buildBook, rosterTemplate, rosterSheet, download, classDates, sessions, sessionText } from './book.js';
 import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -104,6 +104,9 @@ const fmtTime = (ms) => {
 };
 const paletteVars = (c) => `--pc:${c.c};--pc-ink:${c.ink}`;
 const colorVars = (program) => paletteVars(store.colorOf(program));
+const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAYS[store.parseDate(d).getDay()]})`;
+/** 빠진 날을 어떻게 했는지: '→ 11/13(금) 보강' / '그냥 쉼' / '조정 필요' */
+const adjustText = (a) => (!a ? '조정 필요' : a.type === 'makeup' ? `→ ${md(a.date)} 보강` : '그냥 쉼 (횟수에서 뺌)');
 const offShort = (reason) => (reason === '휴강' ? '휴강' : '공휴일');
 const offLong = (reason) => (reason === '휴강' ? '휴강' : `휴강 · ${reason}`);
 const daysText = (days = []) => store.sortDays(days).map((d) => WEEKDAYS[d]).join('·');
@@ -177,6 +180,7 @@ const ui = {
   bookProgram: '',
   bookMonth: dateKey().slice(0, 7),
   bookMonths: 0, // 0 = 수업별 이번 분기
+  countMonth: dateKey().slice(0, 7),
 };
 
 const app = document.getElementById('app');
@@ -234,7 +238,7 @@ function renderPicker(today) {
   const wd = new Date().getDay();
   const names = store.programNames();
   // 오늘 수업은 시작 시간 순서로
-  const todays = names.filter((n) => state.programs[n].days?.includes(wd))
+  const todays = names.filter((n) => state.programs[n].days?.includes(wd) || store.makeupFor(n, today))
     .sort((a, b) => store.timeOn(state.programs[a], wd).localeCompare(store.timeOn(state.programs[b], wd)));
   const others = names.filter((n) => !todays.includes(n));
   const summary = Object.fromEntries(store.daySummary(today).map((s) => [s.name, s]));
@@ -305,7 +309,7 @@ function renderCalendar(today) {
       h('span', { class: 'cal-d' }, d, hol && h('span', { class: 'cal-hol' }, hol)),
       store.daySummary(key).map((s) => h('span', { class: 'cal-pill' + (s.off ? ' off' : ''), style: colorVars(s.name) },
         h('span', { class: 'nm' }, s.name),
-        h('span', { class: 'st' }, s.off ? offShort(s.reason) : done ? `${s.present}/${s.total}` : '')))));
+        h('span', { class: 'st' }, s.off ? offShort(s.reason) : s.makeupOf ? '보강' : done ? `${s.present}/${s.total}` : '')))));
   }
 
   const list = store.daySummary(sel);
@@ -323,7 +327,8 @@ function renderCalendar(today) {
           h('div', { class: 'ci-head' },
             h('b', {}, s.name),
             h('span', {}, [store.timeOn(p, store.parseDate(sel).getDay()), p.teacher && `${p.teacher} 강사`].filter(Boolean).join(' · '))),
-          s.off ? h('div', { class: 'ci-status' }, offLong(s.reason))
+          s.makeupOf && h('div', { class: 'ci-makeup' }, `${md(s.makeupOf)} 수업의 보강`),
+          s.off ? [h('div', { class: 'ci-status' }, offLong(s.reason)), h('div', { class: 'ci-adjust' + (s.adjust ? '' : ' pending') }, adjustText(s.adjust))]
             : past ? [
               h('div', { class: 'ci-status' }, h('strong', {}, s.present), ` / ${s.total}명 출석`, h('small', {}, ` (${rate}%)`)),
               h('div', { class: 'bar', role: 'img', 'aria-label': `출석률 ${rate}%` }, h('span', { style: `width:${rate}%` })),
@@ -359,7 +364,9 @@ function renderCheck(today) {
   const members = store.membersOf(ui.program);
   const offWhy = store.offReason(ui.program, today);
   const isOff = !!offWhy;
-  const notToday = !!p.days?.length && !p.days.includes(new Date().getDay());
+  const makeupOf = store.makeupFor(ui.program, today);
+  const notToday = !makeupOf && !!p.days?.length && !p.days.includes(new Date().getDay());
+  const nth = sessionLabel(ui.program, today);
 
   countEl = h('div', { class: 'count' });
   queryEl = h('div', { class: 'querybar' });
@@ -370,7 +377,7 @@ function renderCheck(today) {
   mount(
     h('header', { class: 'top' },
       h('button', { class: 'prog-btn', onclick: () => { ui.view = 'pick'; render(); } }, ui.program, h('small', {}, '바꾸기 ▾')),
-      h('div', { class: 'date' }, dateLabel(today)),
+      h('div', { class: 'date' }, dateLabel(today), nth && h('small', { class: 'nth' }, nth)),
       h('div', { class: 'spacer' }),
       countEl,
       state.device && h('div', { class: 'device' }, state.device),
@@ -379,6 +386,7 @@ function renderCheck(today) {
     isOff && h('div', { class: 'banner' }, offWhy === '휴강'
       ? '오늘은 휴강일로 등록되어 있습니다.'
       : `오늘은 ${offWhy}(공휴일)이라 휴강으로 표시됩니다. 수업을 했다면 그대로 출석을 받으면 됩니다.`),
+    makeupOf && h('div', { class: 'banner info' }, `오늘은 ${md(makeupOf)} 수업의 보강일입니다.`),
     !isOff && notToday && h('div', { class: 'banner' }, `이 수업은 ${daysText(p.days)}요일 수업입니다. 오늘 출석이 맞는지 확인해 주세요.`),
     h('main', { class: 'check' },
       h('section', { class: 'results' },
@@ -667,6 +675,19 @@ function tabRoster(panel) {
 
   const names = store.programNames();
   if (!names.length) return;
+  const pendingAll = names.map((n) => [n, store.pendingAdjust(n).length]).filter(([, c]) => c);
+  if (pendingAll.length) {
+    panel.append(h('div', { class: 'notes' },
+      h('b', {}, '보강·휴강 조정이 필요한 수업이 있어요: '),
+      pendingAll.map(([n, c]) => `${n} ${c}건`).join(', '),
+      ' — 아래 각 수업의 [조정이 필요한 수업]에서 정해 주세요.'));
+  }
+  const monthInput = h('input', { type: 'month', class: 'input', value: ui.countMonth, onchange: (e) => { if (e.target.value) { ui.countMonth = e.target.value; render(); } } });
+  panel.append(h('div', { class: 'box' },
+    h('div', { class: 'row', style: 'margin:0 0 10px;justify-content:space-between' },
+      h('h3', { style: 'margin:0' }, '반별 수업 횟수'), monthInput),
+    sessionTable(ui.countMonth) || h('p', {}, '수업 요일을 정하면 수업 횟수가 나옵니다.'),
+    h('p', { class: 'help' }, '정규: 원래 요일대로 하면 하는 횟수 · 휴강: 강사 사정·공휴일로 빠진 횟수 · 보강: 다른 날 잡은 수업 · 실제 수업 = 정규 − 휴강 + 보강')));
   panel.append(h('h3', { style: 'margin:8px 0 0' }, `수업 ${names.length}개`));
   for (const name of names) panel.append(programBox(name));
 }
@@ -738,9 +759,7 @@ function programBox(name) {
           ? `다가오는 휴강 ${upcomingOff.length}일: ${upcomingOff.slice(0, 6).map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`).join(', ')}${upcomingOff.length > 6 ? ' …' : ''}`
           : '다가오는 휴강일 없음')),
     ...quarterRows(name).filter(Boolean),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '수업 횟수'),
-      h('span', { class: 'help', style: 'margin:0' }, monthCounts(name))),
+    ...sessionRows(name),
     h('div', { class: 'row' },
       h('span', { class: 'label' }, '공휴일'),
       state.holidaysOff
@@ -802,15 +821,113 @@ async function completeQuarterDialog(name) {
   render();
 }
 
-/** '11월 8회(공휴일 등 1회 제외) · 12월 9회 · 1월 8회' */
-function monthCounts(program) {
-  if (!state.programs[program].days?.length) return '수업 요일을 정하면 달마다 수업 횟수가 나옵니다';
-  const now = new Date();
-  return [0, 1, 2].map((k) => {
-    const month = dateKey(new Date(now.getFullYear(), now.getMonth() + k, 1)).slice(0, 7);
-    const { held, offCount } = sessions(program, month, 1);
-    return `${Number(month.slice(5))}월 ${held.length}회${offCount ? `(${offCount}회 쉼)` : ''}`;
-  }).join(' · ');
+/** 수업 횟수(이번 달부터 석 달) + 빠진 날 조정 */
+function sessionRows(name) {
+  const p = state.programs[name];
+  if (!p.days?.length) {
+    return [h('div', { class: 'row' }, h('span', { class: 'label' }, '수업 횟수'),
+      h('span', { class: 'help', style: 'margin:0' }, '수업 요일을 정하면 달마다 수업 횟수가 나옵니다'))];
+  }
+  const months = [0, 1, 2].map((k) => store.addMonths(store.thisMonth(), k));
+  const pending = store.pendingAdjust(name);
+  // 이번 분기 ~ 석 달 뒤까지 조정한 날
+  const q = store.quarterOf(name);
+  const from = `${q.start}-01`;
+  const decided = Object.entries(p.adjust || {}).filter(([d]) => d >= from).sort(([a], [b]) => a.localeCompare(b));
+  return [
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('span', { class: 'label' }, '수업 횟수'),
+      h('div', { class: 'sess-list' },
+        months.map((m) => h('div', {}, h('b', {}, store.monthLabel(m)), ' ', sessionText(sessions(name, m, 1)))))),
+    pending.length > 0 && h('div', { class: 'adjust-box' },
+      h('b', {}, `조정이 필요한 수업 ${pending.length}건`),
+      h('span', { class: 'help', style: 'margin:0' }, ' 보강할지, 횟수에서 뺄지 정해 주세요'),
+      h('div', { class: 'chips', style: 'margin-top:8px' },
+        pending.map((d) => h('button', { class: 'btn small', onclick: () => adjustDialog(name, d).then((r) => r && render()) },
+          `${md(d)} ${store.offReason(name, d) === '휴강' ? '휴강' : store.offReason(name, d)}`)))),
+    decided.length > 0 && h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('span', { class: 'label' }, '조정한 날'),
+      h('div', { class: 'chips' },
+        decided.map(([d, a]) => h('button', { class: 'chip', title: '눌러서 바꾸기', onclick: () => adjustDialog(name, d).then((r) => r && render()) },
+          `${md(d)} ${adjustText(a)}`)))),
+  ];
+}
+
+/**
+ * 빠진 수업 하나를 어떻게 할지 묻는다: 보강일 잡기 / 횟수에서 빼기 / 나중에 정하기
+ * @returns {Promise<boolean>} 저장했으면 true
+ */
+async function adjustDialog(name, date, { step = '' } = {}) {
+  const p = state.programs[name];
+  const reason = store.offReason(name, date) || '휴강';
+  const cur = store.adjustOf(name, date);
+  let choice = cur?.type || 'makeup';
+  const month = date.slice(0, 7);
+  const now = sessions(name, month, 1);
+  const err = h('div', { class: 'pin-err', style: 'text-align:left' });
+  const dateInput = h('input', { type: 'date', class: 'input', value: cur?.type === 'makeup' ? cur.date : '', 'aria-label': '보강 날짜' });
+  const preview = h('p', { class: 'help', style: 'margin:4px 0 0' });
+  // 고르면 그 달 수업 횟수가 어떻게 되는지 미리 보여 준다
+  const base = now.held.length - (cur?.type === 'makeup' && cur.date.startsWith(month) ? 1 : 0);
+  const drawPreview = () => {
+    const after = choice === 'makeup' && dateInput.value.startsWith(month) ? base + 1 : base;
+    preview.textContent = choice === 'later' ? '' : `${store.monthLabel(month)} 수업: 정규 ${now.regular}회 → ${after}회`;
+  };
+  dateInput.addEventListener('input', () => { choice = 'makeup'; radios.makeup.checked = true; drawPreview(); });
+  const radios = {};
+  const opt = (value, title, desc, extra) => {
+    radios[value] = h('input', { type: 'radio', name: 'adjust', value, checked: choice === value, onchange: () => { choice = value; drawPreview(); } });
+    return h('label', { class: 'mode-opt' }, radios[value], h('span', {}, h('b', {}, title), h('small', {}, desc), extra));
+  };
+  drawPreview();
+  const body = h('div', { style: colorVars(name) },
+    h('p', { class: 'msg' }, `${name} ${md(date)} 수업이 `, h('b', {}, reason === '휴강' ? '휴강' : `${reason}(공휴일)`), '으로 빠집니다.', h('br'), '어떻게 할까요?'),
+    h('div', { class: 'mode-box' },
+      opt('makeup', '보강일 잡기', '다른 날에 수업을 해서 횟수를 맞춥니다. 보강일에도 출석 화면에 이 수업이 나옵니다.',
+        h('div', { class: 'row', style: 'margin:6px 0 0' }, dateInput)),
+      opt('skip', '횟수에서 빼기 (그냥 쉼)', '보강 없이 쉽니다. 그 달 수업 횟수가 하나 줄어듭니다.'),
+      opt('later', '나중에 정하기', "'조정 필요'로 남겨 두고 나중에 [명단 · 수업]에서 정합니다.")),
+    preview,
+    err);
+  const ok = await modal(`수업 조정${step}`, body, [
+    { label: '닫기', value: false },
+    { label: '저장', primary: true, value: () => {
+      if (choice === 'makeup') {
+        const d = dateInput.value;
+        if (!d) { err.textContent = '보강할 날짜를 골라 주세요.'; return KEEP_OPEN; }
+        if (d === date) { err.textContent = '빠진 날과 다른 날을 골라 주세요.'; return KEEP_OPEN; }
+        const isClassDay = p.days?.includes(store.parseDate(d).getDay()) && !store.offReason(name, d);
+        if (isClassDay) { err.textContent = '그날은 원래 수업이 있는 날입니다. 다른 날을 골라 주세요.'; return KEEP_OPEN; }
+        const other = store.makeupFor(name, d);
+        if (other && other !== date) { err.textContent = `그날은 이미 ${md(other)} 수업의 보강일입니다.`; return KEEP_OPEN; }
+        store.setAdjust(name, date, { type: 'makeup', date: d });
+      } else if (choice === 'skip') store.setAdjust(name, date, { type: 'skip' });
+      else store.setAdjust(name, date, null);
+      return true;
+    } },
+  ]);
+  return !!ok;
+}
+
+/** 반별 수업 횟수 표 (달 하나) */
+function sessionTable(month) {
+  const names = store.programNames().filter((n) => state.programs[n].days?.length);
+  if (!names.length) return null;
+  const rows = names.map((n) => {
+    const s = sessions(n, month, 1);
+    return h('tr', { style: colorVars(n) },
+      h('td', {}, h('span', { class: 'name-tag' }, n)),
+      h('td', {}, daysText(state.programs[n].days)),
+      h('td', {}, s.regular),
+      h('td', {}, s.offCount || ''),
+      h('td', {}, s.makeups.length || ''),
+      h('td', { class: 'total' }, s.held.length),
+      h('td', { class: s.pending.length ? 'warn' : '' }, s.pending.length ? `${s.pending.length}건` : ''));
+  });
+  return h('div', { class: 'sheet-wrap', style: 'max-height:none' },
+    h('table', { class: 'sheet sess-table' },
+      h('thead', {}, h('tr', {}, ['수업', '요일', '정규', '휴강', '보강', '실제 수업', '조정 필요'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, rows)));
 }
 
 /** 달력에서 휴강일 여러 날을 한 번에 고르기 */
@@ -871,8 +988,16 @@ async function offDaysDialog(name) {
     summary);
   const ok = await modal(`${name} 휴강일`, body, [{ label: '취소', value: false }, { label: '저장', value: true, primary: true }]);
   if (!ok) return;
+  const before = new Set(p.off || []);
   store.updateProgram(name, { off: [...picked].sort() });
-  toast(`휴강일 ${picked.size}일로 저장했습니다`, { info: true });
+  // 휴강을 취소한 날의 조정(보강 등)은 지운다
+  for (const d of before) if (!picked.has(d) && store.adjustOf(name, d)) store.setAdjust(name, d, null);
+  // 새로 휴강이 된 날마다 보강할지 물어본다
+  const added = [...picked].filter((d) => !before.has(d)).sort();
+  for (let i = 0; i < added.length; i++) {
+    await adjustDialog(name, added[i], { step: added.length > 1 ? ` (${i + 1}/${added.length})` : '' });
+  }
+  toast(`휴강일을 저장했습니다`, { info: true });
   render();
 }
 
@@ -1007,7 +1132,7 @@ function tabGrid(panel) {
   const table = h('table', { class: 'sheet' },
     h('thead', {}, h('tr', {},
       h('th', { class: 'name' }, `이름 (${members.length})`),
-      dates.map((d) => h('th', { class: off.has(d) ? 'off' : '', title: why[d] || '' }, `${Number(d.slice(8))}`, h('br'), off.has(d) ? offShort(why[d]) : WEEKDAYS[store.parseDate(d).getDay()])),
+      dates.map((d) => h('th', { class: off.has(d) ? 'off' : '', title: why[d] || '' }, `${Number(d.slice(8))}`, h('br'), off.has(d) ? offShort(why[d]) : store.makeupFor(program, d) ? '보강' : WEEKDAYS[store.parseDate(d).getDay()])),
       h('th', {}, '계', h('br'), `/${heldCount}`))),
     h('tbody', {}, members.map((m) => {
       let total = 0;

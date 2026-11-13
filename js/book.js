@@ -1,6 +1,6 @@
 // 출석부 엑셀 만들기 (월별 또는 분기별)
 import { S, colName, writeXlsx } from './xlsx.js';
-import { state, membersOf, duplicateNames, getRecord, dateKey, parseDate, WEEKDAYS, exportData, scheduleText, offReason, joinedOf, monthLabel, quarterOf, addMonths } from './store.js';
+import { state, membersOf, duplicateNames, getRecord, dateKey, parseDate, WEEKDAYS, exportData, scheduleText, offReason, joinedOf, monthLabel, quarterOf, addMonths, adjustOf, makeupFor } from './store.js';
 import { backupSheet } from './roster.js';
 
 /** 기간 안의 수업 날짜: 수업 요일 + 실제 출석 기록이 있는 날 */
@@ -18,6 +18,12 @@ export function classDates(program, startMonth, months) {
     const d = parseDate(date);
     if (d >= start && d < end && Object.entries(day).some(([id, r]) => ids.has(id) && !r.x)) dates.add(date);
   }
+  // 보강일
+  for (const a of Object.values(p.adjust || {})) {
+    if (a.type !== 'makeup') continue;
+    const d = parseDate(a.date);
+    if (d >= start && d < end) dates.add(a.date);
+  }
   return [...dates].sort();
 }
 
@@ -30,7 +36,29 @@ export function sessions(program, startMonth, months) {
   const ids = membersOf(program, { includeInactive: true }).map((m) => m.id);
   const heldOn = (d) => !offReason(program, d) || ids.some((id) => getRecord(d, id));
   const held = dates.filter(heldOn);
-  return { dates, held, offCount: dates.length - held.length };
+  const missed = dates.filter((d) => !heldOn(d));
+  const p = state.programs[program] || { days: [] };
+  return {
+    dates,
+    held,
+    offCount: missed.length,
+    // 원래 요일 수업 수 (보강·임시 수업 제외)
+    regular: dates.filter((d) => p.days.includes(parseDate(d).getDay()) && !makeupFor(program, d)).length,
+    makeups: held.filter((d) => makeupFor(program, d)),
+    skipped: missed.filter((d) => adjustOf(program, d)?.type === 'skip'),
+    movedOut: missed.filter((d) => adjustOf(program, d)?.type === 'makeup'),
+    pending: missed.filter((d) => !adjustOf(program, d)),
+  };
+}
+
+/** '수업 4회 (정규 4회 · 휴강 1회 · 보강 1회)' */
+export function sessionText(s) {
+  const parts = [`정규 ${s.regular}회`];
+  if (s.offCount) parts.push(`휴강 ${s.offCount}회`);
+  if (s.makeups.length) parts.push(`보강 ${s.makeups.length}회`);
+  const extra = s.held.length - (s.regular - s.offCount) - s.makeups.length;
+  if (extra > 0) parts.push(`추가 ${extra}회`);
+  return `수업 ${s.held.length}회` + (parts.length > 1 ? ` (${parts.join(' · ')})` : '');
 }
 
 /** '등록 16명 (12월 10 · 1월 2 · 2월 4)' */
@@ -88,7 +116,7 @@ function programSheet(program, startMonth, months) {
     scheduleText(p),
     p.teacher ? `${p.teacher} 강사` : '',
     registrationText(members, startMonth, months),
-    `수업 ${heldCount}회` + (dates.length - heldCount ? ` (휴강·공휴일 ${dates.length - heldCount}회 제외)` : ''),
+    sessionText(sessions(program, startMonth, months)),
   ].filter(Boolean);
   rows[1] = [{ v: info.join('  /  '), s: S.info }];
   merges.push(`A2:${lastColName}2`);
@@ -105,7 +133,7 @@ function programSheet(program, startMonth, months) {
     for (let k = i; k < j; k++) {
       head1[FIRST + k] = { v: k === i ? `${Number(month.slice(5))}월` : '', s: S.header };
       const d = parseDate(dates[k]);
-      head2[FIRST + k] = { v: `${d.getDate()}\n${off.has(dates[k]) ? (why[dates[k]] === '휴강' ? '휴강' : '공휴') : WEEKDAYS[d.getDay()]}`, s: off.has(dates[k]) ? S.off : S.header };
+      head2[FIRST + k] = { v: `${d.getDate()}\n${off.has(dates[k]) ? (why[dates[k]] === '휴강' ? '휴강' : '공휴') : makeupFor(program, dates[k]) ? '보강' : WEEKDAYS[d.getDay()]}`, s: off.has(dates[k]) ? S.off : S.header };
     }
     if (j - i > 1) merges.push(`${colName(FIRST + i)}3:${colName(FIRST + j - 1)}3`);
     i = j;

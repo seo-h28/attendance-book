@@ -526,3 +526,19 @@ table.xl tr.new td { background: #f6fbf7; }
 .reg-counts { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: baseline; }
 .reg-counts b { font-size: 20px; }
 .reg-total { border-left: 2px solid var(--line); padding-left: 14px; }
+
+/* ---------- 수업 횟수 · 보강 조정 ---------- */
+.sess-list { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
+.adjust-box { margin-top: 10px; background: var(--warn-bg); border: 1px solid #f1c7a6; border-radius: 10px; padding: 10px 14px; color: var(--warn); }
+.adjust-box .btn { color: var(--warn); border-color: #f1c7a6; }
+.ci-adjust { font-size: 15px; font-weight: 700; color: var(--ink); }
+.ci-adjust.pending { color: var(--warn); }
+.ci-makeup { font-size: 15px; font-weight: 700; color: var(--primary); }
+.banner.info { background: #e6f2ea; color: var(--primary); }
+.top .date .nth { display: block; font-size: 15px; opacity: 0.85; }
+.name-tag { display: inline-block; background: var(--pc); color: var(--pc-ink); border-radius: 6px; padding: 2px 10px; font-weight: 700; white-space: nowrap; }
+table.sess-table { width: 100%; }
+table.sess-table td { padding: 6px 10px; font-size: 17px; }
+table.sess-table td:first-child { text-align: left; }
+table.sess-table td.total { font-weight: 800; font-size: 19px; }
+table.sess-table td.warn { color: var(--warn); font-weight: 700; }

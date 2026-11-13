@@ -158,9 +158,59 @@ export function addProgram(name, init) {
 export function offReason(name, date) {
   const p = state.programs[name];
   if (!p) return null;
+  if (makeupFor(name, date)) return null; // 보강일로 정한 날은 쉬는 날이 아니다
   if (p.off?.includes(date)) return '휴강';
   if (state.holidaysOff && !p.holidayClass) return holidayName(date);
   return null;
+}
+
+/* ---------- 휴강 조정 ----------
+ * 수업이 빠진 날(강사 사정 휴강, 공휴일)마다 담당자가 어떻게 할지 고른다.
+ * p.adjust = { '빠진 날': { type: 'makeup', date: '보강일' } | { type: 'skip' } }
+ *   makeup: 다른 날에 보강 → 보강일이 수업일로 잡혀 횟수가 그대로 유지된다
+ *   skip:   그냥 쉼 → 그 달 수업 횟수가 하나 줄어든다
+ *   (없음): 아직 정하지 않음 → '조정 필요'로 표시
+ */
+export const adjustOf = (name, date) => state.programs[name]?.adjust?.[date] || null;
+
+/** 그날이 이 수업의 보강일이면 원래(빠진) 날짜 */
+export function makeupFor(name, date) {
+  const adj = state.programs[name]?.adjust || {};
+  return Object.keys(adj).find((k) => adj[k].type === 'makeup' && adj[k].date === date) || null;
+}
+
+export function setAdjust(name, offDate, value) {
+  const adjust = { ...(state.programs[name]?.adjust || {}) };
+  if (value) adjust[offDate] = value;
+  else delete adjust[offDate];
+  updateProgram(name, { adjust });
+}
+
+function hasRecordOn(name, date) {
+  const day = state.records[date];
+  if (!day) return false;
+  return Object.entries(day).some(([id, r]) => !r.x && state.members[id]?.program === name);
+}
+
+/** 수업 요일인데 쉬게 된 날(출석 기록이 있으면 수업한 것으로 보고 뺀다) */
+export function missedDates(name, from, to) {
+  const p = state.programs[name];
+  if (!p?.days?.length) return [];
+  const out = [];
+  for (let d = parseDate(from); dateKey(d) <= to; d.setDate(d.getDate() + 1)) {
+    const key = dateKey(d);
+    if (p.days.includes(d.getDay()) && offReason(name, key) && !hasRecordOn(name, key)) out.push(key);
+  }
+  return out;
+}
+
+/** 아직 어떻게 할지 정하지 않은 빠진 날: 이번 분기 시작 ~ (분기 끝과 다음 달 중 늦은 달) */
+export function pendingAdjust(name) {
+  const q = quarterOf(name);
+  const last = [q.end, addMonths(thisMonth(), 1)].sort().pop();
+  const [y, m] = last.split('-').map(Number);
+  const to = dateKey(new Date(y, m, 0));
+  return missedDates(name, `${q.start}-01`, to).filter((d) => !adjustOf(name, d));
 }
 
 /* ---------- 분기 ----------
@@ -364,11 +414,13 @@ export function daySummary(date) {
     const all = membersOf(name, { includeInactive: true });
     const present = all.filter((m) => day[m.id] && !day[m.id].x).length;
     const scheduled = p.days?.includes(weekday);
-    if (!scheduled && !present) continue;
+    const makeupOf = makeupFor(name, date);
+    if (!scheduled && !present && !makeupOf) continue;
     // 총 인원: 지금 명단 + 그날 출석했지만 지금은 명단에서 빠진 분
     const total = all.filter((m) => m.active || (day[m.id] && !day[m.id].x)).length;
     const reason = offReason(name, date);
-    out.push({ name, off: !!reason, reason, present, total, time: timeOn(p, weekday) });
+    const adjust = reason ? adjustOf(name, date) : null;
+    out.push({ name, off: !!reason, reason, adjust, makeupOf, present, total, time: timeOn(p, weekday) });
   }
   // 그날 수업 시간 순서로 (시간이 없으면 뒤로)
   return out.sort((a, b) => (a.time || '99').localeCompare(b.time || '99') || a.name.localeCompare(b.name, 'ko'));
