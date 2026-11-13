@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -106,7 +106,7 @@ const paletteVars = (c) => `--pc:${c.c};--pc-ink:${c.ink}`;
 const colorVars = (program) => paletteVars(store.colorOf(program));
 const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAYS[store.parseDate(d).getDay()]})`;
 /** 빠진 날을 어떻게 했는지: '→ 11/13(금) 보강' / '그냥 쉼' / '조정 필요' */
-const adjustText = (a) => (!a ? '조정 필요' : a.type === 'makeup' ? `→ ${md(a.date)} 보강` : '그냥 쉼 (횟수에서 뺌)');
+const adjustText = (a) => (!a ? '정하기 전' : a.type === 'makeup' ? `→ ${md(a.date)} 보강` : '그냥 쉼');
 const offShort = (reason) => (reason === '휴강' ? '휴강' : '공휴일');
 const offLong = (reason) => (reason === '휴강' ? '휴강' : `휴강 · ${reason}`);
 const daysText = (days = []) => store.sortDays(days).map((d) => WEEKDAYS[d]).join('·');
@@ -225,11 +225,11 @@ function renderWelcome() {
       h('h1', {}, '출석부'),
       h('p', { class: 'help', style: 'font-size:19px' },
         '아직 명단이 없습니다.', h('br'),
-        '담당자께서 [관리] → [명단 불러오기]에서 프로그램 신청 명단 엑셀 파일을 불러와 주세요.'),
+        '[관리] → [명단 엑셀 불러오기]로 신청 명단을 넣어 주세요.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: openAdmin }, '관리 화면 열기'),
         !store.isDemo && h('button', { class: 'btn', onclick: () => { location.href = location.pathname + '?demo'; } }, '가상 데이터로 체험해 보기')),
-      !store.isDemo && h('p', { class: 'help' }, '체험 모드는 실제 데이터와 따로 저장되므로 마음껏 눌러 보셔도 됩니다.')));
+      !store.isDemo && h('p', { class: 'help' }, '체험 모드는 실제 데이터와 따로 저장돼요.')));
 }
 
 /* ---------- 프로그램 고르기 ---------- */
@@ -424,7 +424,7 @@ function updateResults(today = dateKey(), members = store.membersOf(ui.program))
 
   countEl.replaceChildren(h('b', {}, present), ` / ${members.length}명 출석`);
   queryEl.replaceChildren(
-    q ? h('div', { class: 'q' }, q) : h('div', { class: 'q placeholder' }, ui.mode === 'cho' ? '이름 첫 글자들의 초성을 누르세요 (예: 김미자 → ㄱㅁㅈ)' : '전화번호 뒤 4자리를 누르세요'),
+    q ? h('div', { class: 'q' }, q) : h('div', { class: 'q placeholder' }, ui.mode === 'cho' ? '초성을 누르세요 (김미자 → ㄱㅁㅈ)' : '전화번호 뒤 4자리를 누르세요'),
     q && h('div', { class: 'hits' }, `${hits.length}명`),
     q && h('button', { class: 'btn small', onclick: () => { ui.query = ''; updateResults(); } }, '✕'));
 
@@ -475,7 +475,7 @@ async function addExtra() {
   const name = h('input', { class: 'input', placeholder: '이름', autocomplete: 'off', style: 'width:100%;font-size:24px' });
   const tail = h('input', { class: 'input', placeholder: '전화번호 뒤 4자리 (모르면 비워 두세요)', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', style: 'width:100%' });
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px' },
-    h('p', { class: 'help' }, `${ui.program} 명단에 없는 분을 오늘 출석으로 기록합니다. 담당자가 나중에 확인할 수 있게 표시가 남습니다.`),
+    h('p', { class: 'help' }, `${ui.program} 명단에 없는 분을 오늘 출석으로 남깁니다.`),
     name, tail);
   setTimeout(() => name.focus(), 50);
   const ok = await modal('명단에 없는 분', body, [{ label: '닫기', value: false }, { label: '출석 기록', value: true, primary: true }]);
@@ -532,9 +532,9 @@ function closeAdmin() {
 }
 
 const TABS = [
-  ['roster', '명단 · 수업'],
+  ['roster', '수업 관리'],
   ['grid', '출석 현황'],
-  ['export', '출석부 저장 · 합치기'],
+  ['export', '엑셀 저장'],
   ['settings', '설정'],
 ];
 
@@ -545,7 +545,7 @@ function renderAdmin() {
       h('div', { class: 'prog-btn' }, '관리'),
       state.device && h('div', { class: 'device' }, state.device),
       h('div', { class: 'spacer' }),
-      h('button', { class: 'btn primary', onclick: closeAdmin }, '출석 체크로 돌아가기')),
+      h('button', { class: 'btn primary', onclick: closeAdmin }, '← 출석 체크')),
     h('div', { class: 'admin' },
       h('nav', { class: 'tabs', role: 'tablist' },
         TABS.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === id), onclick: () => { ui.tab = id; render(); } }, label))),
@@ -585,8 +585,8 @@ async function importFile() {
   const joined = {}; // 이번 파일로 새로 들어오는 분의 등록 달
   let mode = 'add';
   const modeBox = h('div', { class: 'mode-box' },
-    [['add', '이번 분기 명단에 추가 (누적)', '이미 있는 분은 그대로 두고, 새로 등록한 분만 더합니다. 달마다 추가 접수 명단을 불러올 때 쓰세요.'],
-      ['replace', '이 파일 명단으로 바꾸기', '파일에 없는 분은 명단에서 빠집니다. 명단을 처음부터 다시 맞출 때만 쓰세요.']]
+    [['add', '새로 온 분만 추가 (추천)', '이미 있는 분은 그대로 둡니다.'],
+      ['replace', '이 파일로 명단 바꾸기', '파일에 없는 분은 명단에서 빠집니다.']]
       .map(([v, title, desc]) => h('label', { class: 'mode-opt' },
         h('input', { type: 'radio', name: 'import-mode', value: v, checked: v === mode, onchange: () => (mode = v) }),
         h('span', {}, h('b', {}, title), h('small', {}, desc)))));
@@ -601,7 +601,7 @@ async function importFile() {
   };
 
   const body = h('div', {},
-    h('p', { class: 'help' }, `'${file.name}'에서 찾은 수업입니다. 지난 출석 기록은 어느 경우든 그대로 남습니다.`),
+    h('p', { class: 'help' }, `'${file.name}'`),
     modeBox,
     h('div', { style: 'display:flex;flex-direction:column;gap:8px;margin:12px 0' },
       programs.map((p) => {
@@ -619,8 +619,8 @@ async function importFile() {
           h('label', { style: 'display:flex;gap:12px;align-items:center;font-size:19px;flex-wrap:wrap' },
             cb, h('b', {}, p),
             h('span', { class: 'help', style: 'margin:0' }, exists
-              ? `파일 ${roster[p].length}명 · 새로 추가 ${fresh}명 (지금 ${current.length}명)`
-              : `파일 ${roster[p].length}명 (새 수업)`)),
+              ? `새로 ${fresh}명 (지금 ${current.length}명)`
+              : `${roster[p].length}명 · 새 수업`)),
           h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             exists
               ? h('span', { class: 'help', style: 'margin:0' }, `분기 ${q.label}`)
@@ -631,20 +631,20 @@ async function importFile() {
                   joinWrap.replaceChildren(joinSelect(p, quarters[p]));
                 } })),
             joinWrap),
-          exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `이 수업의 분기(${q.label})가 끝났습니다. 새 분기 명단이면 먼저 [명단 · 수업]에서 [분기 완료]를 눌러 주세요.`),
+          exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `분기(${q.label})가 끝났어요. 새 분기 명단이면 먼저 [설정] → [분기 완료]를 눌러 주세요.`),
           !exists && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             h('span', { class: 'help', style: 'margin:0' }, '색깔'),
             swatches(colors[p], (i) => (colors[p] = i))));
       })),
     notes.length > 0 && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
-    h('p', { class: 'help' }, '생년월일·금액·결제 정보는 읽지 않고, 전화번호도 뒷 4자리만 이 기기에 저장합니다.'));
+    h('p', { class: 'help' }, '이름과 전화 뒷 4자리만 저장합니다.'));
   const ok = await modal('명단 불러오기', body, [{ label: '취소', value: false }, { label: '명단 적용', value: true, primary: true }]);
   if (!ok) return;
   const chosen = Object.fromEntries(programs.filter((p) => checks[p].checked).map((p) => [p, roster[p]]));
   if (!Object.keys(chosen).length) return;
   for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p] });
   const r = store.applyRoster(chosen, { mode, joined });
-  toast(`명단 적용 완료: 새로 추가 ${r.added}명` + (r.kept ? `, 이미 있음 ${r.kept}명` : '') + (r.removed ? `, 빠짐 ${r.removed}명` : ''), { info: true });
+  toast(`새로 ${r.added}명 추가했어요` + (r.removed ? ` (빠짐 ${r.removed}명)` : ''), { info: true });
   render();
 }
 
@@ -663,33 +663,128 @@ async function mergeBackup(data, filename) {
 }
 
 function tabRoster(panel) {
-  panel.append(
-    h('div', { class: 'box' },
-      h('h3', {}, '명단 불러오기'),
-      h('p', {}, '프로그램 신청 명단 엑셀(.xlsx)을 고르세요. "이름", "전화번호", "프로그램명" 제목 칸을 찾아 자동으로 수업별 명단을 만듭니다. 프로그램명 칸이 없으면 시트 이름을 수업 이름으로 씁니다.'),
-      h('p', {}, '분기나 달이 바뀌어 명단이 달라지면 새 명단 파일을 다시 불러오면 됩니다.'),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary', onclick: importFile }, '명단 엑셀 불러오기'),
-        h('button', { class: 'btn', onclick: addProgramDialog }, '+ 수업 직접 추가'),
-        h('button', { class: 'btn', onclick: () => download(rosterTemplate(), '출석부_명단양식.xlsx') }, '빈 명단 양식 받기'))));
-
   const names = store.programNames();
+  panel.append(
+    h('div', { class: 'action-bar' },
+      h('button', { class: 'btn primary', onclick: importFile }, '명단 엑셀 불러오기'),
+      h('button', { class: 'btn', onclick: addProgramDialog }, '+ 수업 추가'),
+      h('button', { class: 'btn ghost', onclick: () => download(rosterTemplate(), '출석부_명단양식.xlsx') }, '명단 양식 받기')),
+    h('p', { class: 'help', style: 'margin:-4px 0 0' }, '신청 명단 엑셀에 "이름·전화번호·프로그램명" 칸이 있으면 수업별로 자동으로 나뉩니다.'));
   if (!names.length) return;
-  const pendingAll = names.map((n) => [n, store.pendingAdjust(n).length]).filter(([, c]) => c);
-  if (pendingAll.length) {
-    panel.append(h('div', { class: 'notes' },
-      h('b', {}, '보강·휴강 조정이 필요한 수업이 있어요: '),
-      pendingAll.map(([n, c]) => `${n} ${c}건`).join(', '),
-      ' — 아래 각 수업의 [조정이 필요한 수업]에서 정해 주세요.'));
+
+  // 보강 여부를 아직 정하지 않은 날: 여기서 바로 정한다
+  const pending = names.flatMap((n) => store.pendingAdjust(n).map((d) => [n, d]));
+  if (pending.length) {
+    panel.append(h('div', { class: 'adjust-box' },
+      h('b', {}, `⚠ 빠진 수업 ${pending.length}건, 보강할지 정해 주세요`),
+      h('div', { class: 'chips', style: 'margin-top:8px' },
+        pending.map(([n, d]) => h('button', { class: 'btn small', style: colorVars(n), onclick: () => adjustDialog(n, d).then((r) => r && render()) },
+          h('span', { class: 'dot' }), `${n} ${md(d)}`)))));
   }
-  const monthInput = h('input', { type: 'month', class: 'input', value: ui.countMonth, onchange: (e) => { if (e.target.value) { ui.countMonth = e.target.value; render(); } } });
-  panel.append(h('div', { class: 'box' },
-    h('div', { class: 'row', style: 'margin:0 0 10px;justify-content:space-between' },
-      h('h3', { style: 'margin:0' }, '반별 수업 횟수'), monthInput),
-    sessionTable(ui.countMonth) || h('p', {}, '수업 요일을 정하면 수업 횟수가 나옵니다.'),
-    h('p', { class: 'help' }, '정규: 원래 요일대로 하면 하는 횟수 · 휴강: 강사 사정·공휴일로 빠진 횟수 · 보강: 다른 날 잡은 수업 · 실제 수업 = 정규 − 휴강 + 보강')));
-  panel.append(h('h3', { style: 'margin:8px 0 0' }, `수업 ${names.length}개`));
-  for (const name of names) panel.append(programBox(name));
+
+  panel.append(h('div', { class: 'card-grid' }, names.map(programCard)));
+}
+
+/** 수업 한 개 요약 카드: 꼭 필요한 정보만, 자세한 건 버튼으로 */
+function programCard(name) {
+  const p = state.programs[name];
+  const members = store.membersOf(name);
+  const q = store.quarterOf(name);
+  const month = store.thisMonth();
+  const s = p.days?.length ? sessions(name, month, 1) : null;
+  const pending = store.pendingAdjust(name).length;
+  return h('div', { class: 'prog-card', style: colorVars(name) },
+    h('div', { class: 'pc-head' },
+      h('b', { class: 'name-tag' }, name),
+      h('span', { class: 'pc-count' }, h('b', {}, members.length), '명')),
+    h('dl', { class: 'pc-info' },
+      h('dt', {}, '요일'), h('dd', {}, store.scheduleText(p) || h('span', { class: 'warn-text' }, '요일을 정해 주세요')),
+      p.teacher && [h('dt', {}, '강사'), h('dd', {}, p.teacher)],
+      h('dt', {}, '분기'), h('dd', {}, q.label, ' ',
+        h('span', { class: q.over ? 'warn-text' : 'muted' }, q.index >= 0 ? `(${q.index + 1}개월차)` : q.over ? '(끝남 · 분기 완료 필요)' : '(시작 전)')),
+      s && [h('dt', {}, `${store.monthLabel(month)} 수업`), h('dd', {}, `${s.held.length}회`,
+        s.offCount || s.makeups.length ? h('span', { class: 'muted' }, ` (휴강 ${s.offCount}${s.makeups.length ? ` · 보강 ${s.makeups.length}` : ''})`) : null)]),
+    pending > 0 && h('p', { class: 'warn-text', style: 'margin:0' }, `⚠ 보강 여부 정할 날 ${pending}건`),
+    h('div', { class: 'pc-actions' },
+      h('button', { class: 'btn small', onclick: () => memberDialog(name) }, '명단'),
+      h('button', { class: 'btn small', onclick: () => offAdjustDialog(name) }, '휴강·보강'),
+      h('button', { class: 'btn small', onclick: () => programSettingsDialog(name) }, '설정')));
+}
+
+/** 수업 설정: 색깔, 요일·시간, 강사, 분기, 공휴일, 삭제 (바로 저장) */
+async function programSettingsDialog(name) {
+  const p = state.programs[name];
+  const body = h('div', { class: 'form' });
+  const draw = () => {
+    const q = store.quarterOf(name);
+    const { counts, total } = store.registrationCounts(name);
+    body.replaceChildren(
+      h('div', { class: 'field' }, '색깔', swatches(p.color ?? 0, (i) => { store.updateProgram(name, { color: i }); draw(); })),
+      h('div', { class: 'field' }, '요일과 시간', scheduleEditor(p, (s) => store.updateProgram(name, { ...s, time: '' }))),
+      h('label', { class: 'field' }, '강사',
+        h('input', { class: 'input', value: p.teacher || '', placeholder: '강사 이름', onchange: (e) => store.updateProgram(name, { teacher: e.target.value.trim() }) })),
+      h('div', { class: 'field' }, '분기',
+        h('div', { class: 'row', style: 'margin:0' },
+          h('b', { style: 'font-size:18px' }, q.label),
+          h('label', { class: 'help', style: 'margin:0;display:flex;gap:6px;align-items:center' }, '시작 달',
+            h('input', { type: 'month', class: 'input', value: q.start, onchange: (e) => { if (e.target.value) { store.updateProgram(name, { quarter: e.target.value }); draw(); } } }))),
+        h('div', { class: 'reg-counts', style: 'margin-top:6px' },
+          counts.map((c, k) => h('span', {}, `${k + 1}개월차(${store.monthLabel(c.month)}) `, h('b', {}, c.count), '명')),
+          h('span', { class: 'reg-total' }, '총 ', h('b', {}, total), '명')),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small', onclick: async () => { overlayClose(); await completeQuarterDialog(name); } }, '분기 완료 (다음 분기 시작)'))),
+      state.holidaysOff && h('label', { class: 'check-line' },
+        h('input', { type: 'checkbox', checked: !!p.holidayClass, onchange: (e) => store.updateProgram(name, { holidayClass: e.target.checked }) }),
+        '공휴일에도 이 수업을 함'),
+      h('div', { class: 'danger-zone' },
+        h('button', { class: 'btn small danger', onclick: async () => {
+          if (await confirmBox('수업 삭제', `'${name}' 수업을 지울까요?\n지난 출석 기록은 남습니다.`, '삭제', true)) {
+            store.deleteProgram(name);
+            overlayClose();
+          }
+        } }, '이 수업 삭제')));
+  };
+  draw();
+  let overlayClose = () => {};
+  const done = modal(`${name} 설정`, body, [{ label: '닫기', value: true, primary: true }]);
+  // 이 창을 코드에서 닫을 수 있게 (분기 완료·삭제 시)
+  const overlay = document.getElementById('modal-root').lastElementChild;
+  overlayClose = () => overlay.querySelector('.actions .btn.primary')?.click();
+  await done;
+  render();
+}
+
+/** 휴강·보강: 휴강일 고르기, 달별 수업 횟수, 보강 정하기 */
+async function offAdjustDialog(name) {
+  const p = state.programs[name];
+  const body = h('div', { style: colorVars(name) });
+  const draw = () => {
+    const months = [0, 1, 2].map((k) => store.addMonths(store.thisMonth(), k));
+    const pending = store.pendingAdjust(name);
+    const q = store.quarterOf(name);
+    const decided = Object.entries(p.adjust || {}).filter(([d]) => d >= `${q.start}-01`).sort(([a], [b]) => a.localeCompare(b));
+    const upcomingOff = (p.off || []).filter((d) => d >= dateKey());
+    const reopen = (fn) => async () => { await fn(); draw(); };
+    body.replaceChildren(
+      h('div', { class: 'row', style: 'margin:0' },
+        h('button', { class: 'btn primary', onclick: reopen(() => offDaysDialog(name, { quiet: true })) }, '달력에서 휴강일 고르기')),
+      h('p', { class: 'help' }, upcomingOff.length ? `다가오는 휴강: ${upcomingOff.map(md).join(', ')}` : '다가오는 휴강일이 없습니다. 공휴일은 자동으로 쉽니다.'),
+      p.days?.length
+        ? h('div', { class: 'sess-list box-soft' }, months.map((m) => h('div', {}, h('b', {}, store.monthLabel(m)), ' ', sessionText(sessions(name, m, 1)))))
+        : h('p', { class: 'warn-text' }, '[설정]에서 수업 요일을 먼저 정해 주세요.'),
+      pending.length > 0 && h('div', { class: 'adjust-box' },
+        h('b', {}, '보강할지 정할 날'),
+        h('div', { class: 'chips', style: 'margin-top:8px' },
+          pending.map((d) => h('button', { class: 'btn small', onclick: reopen(() => adjustDialog(name, d)) },
+            `${md(d)} ${store.offReason(name, d) === '휴강' ? '휴강' : store.offReason(name, d)}`)))),
+      decided.length > 0 && h('div', { style: 'margin-top:12px' },
+        h('b', {}, '정한 날'), h('span', { class: 'help' }, ' (눌러서 바꾸기)'),
+        h('div', { class: 'chips', style: 'margin-top:6px' },
+          decided.map(([d, a]) => h('button', { class: 'chip', onclick: reopen(() => adjustDialog(name, d)) }, `${md(d)} ${adjustText(a)}`)))));
+  };
+  draw();
+  await modal(`${name} 휴강·보강`, body, [{ label: '닫기', value: true, primary: true }]);
+  render();
 }
 
 /** 수업 직접 추가: 이름, 색깔, 요일별 시간, 강사 */
@@ -711,7 +806,7 @@ async function addProgramDialog() {
     h('div', { class: 'field' }, '수업 색깔', swatches(color, (i) => { color = i; drawPreview(); }), preview),
     h('div', { class: 'field' }, '수업 요일과 시간', scheduleEditor(schedule, (s) => (schedule = s))),
     h('label', { class: 'field' }, '강사', teacherInput),
-    h('p', { class: 'help' }, '명단은 추가한 뒤 [명단 보기 · 고치기]에서 한 분씩 넣거나, 명단 엑셀을 불러와 채웁니다.'),
+    h('p', { class: 'help' }, '명단은 추가한 뒤 [명단]에서 넣거나 엑셀로 불러오세요.'),
     err);
   setTimeout(() => nameInput.focus(), 50);
   const ok = await modal('수업 추가', body, [
@@ -727,77 +822,6 @@ async function addProgramDialog() {
   if (ok) { toast(`'${ok}' 수업을 추가했습니다`, { info: true }); render(); }
 }
 
-function programBox(name) {
-  const p = state.programs[name];
-  const members = store.membersOf(name);
-  const extra = members.filter((m) => m.extra).length;
-  const box = h('div', { class: 'box prog-box', style: colorVars(name) });
-  const teacherInput = h('input', { class: 'input', value: p.teacher || '', placeholder: '강사 이름', onchange: (e) => store.updateProgram(name, { teacher: e.target.value.trim() }) });
-  const upcomingOff = (p.off || []).filter((d) => d >= dateKey());
-  const holidayCb = h('input', { type: 'checkbox', checked: !!p.holidayClass, style: 'width:22px;height:22px',
-    onchange: (e) => store.updateProgram(name, { holidayClass: e.target.checked }) });
-  box.append(
-    h('div', { class: 'prog-head' },
-      h('h3', {}, name),
-      h('span', { class: 'cnt' }, `${members.length}명` + (extra ? ` (명단 외 추가 ${extra}명)` : ''))),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '수업 색깔'),
-      swatches(p.color ?? 0, (i) => {
-        store.updateProgram(name, { color: i });
-        box.style.cssText = colorVars(name);
-      })),
-    h('div', { class: 'row', style: 'align-items:flex-start' },
-      h('span', { class: 'label' }, '요일·시간'),
-      scheduleEditor(p, (s) => store.updateProgram(name, { ...s, time: '' }))),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '강사'), teacherInput),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '휴강일'),
-      h('button', { class: 'btn small', onclick: () => offDaysDialog(name) }, '달력에서 고르기'),
-      h('span', { class: 'help', style: 'margin:0' },
-        upcomingOff.length
-          ? `다가오는 휴강 ${upcomingOff.length}일: ${upcomingOff.slice(0, 6).map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`).join(', ')}${upcomingOff.length > 6 ? ' …' : ''}`
-          : '다가오는 휴강일 없음')),
-    ...quarterRows(name).filter(Boolean),
-    ...sessionRows(name),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '공휴일'),
-      state.holidaysOff
-        ? h('label', { style: 'display:flex;gap:8px;align-items:center' }, holidayCb, '공휴일에도 이 수업을 함 (체크하지 않으면 공휴일은 자동으로 휴강)')
-        : h('span', { class: 'help', style: 'margin:0' }, '공휴일 자동 휴강이 꺼져 있습니다 ([설정]에서 켤 수 있음)')),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn small', onclick: () => memberDialog(name) }, '명단 보기 · 고치기'),
-      h('button', { class: 'btn small danger', onclick: async () => {
-        if (await confirmBox('수업 삭제', `'${name}' 수업을 목록에서 지울까요?\n지난 출석 기록은 남아 있어 같은 이름으로 명단을 다시 불러오면 이어집니다.`, '삭제', true)) {
-          store.deleteProgram(name);
-          render();
-        }
-      } }, '수업 삭제')));
-  return box;
-}
-
-/** 분기 · 등록 현황(1~3개월차) · 분기 완료 */
-function quarterRows(name) {
-  const q = store.quarterOf(name);
-  const { counts, total } = store.registrationCounts(name);
-  const startInput = h('input', { type: 'month', class: 'input', value: q.start, 'aria-label': '분기 시작 달',
-    onchange: (e) => { if (e.target.value) { store.updateProgram(name, { quarter: e.target.value }); render(); } } });
-  return [
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '분기'),
-      h('b', {}, q.label),
-      h('span', { class: 'help', style: 'margin:0' }, q.index >= 0 ? `(지금 ${q.index + 1}개월차)` : q.over ? '(분기 끝남)' : '(분기 시작 전)'),
-      h('label', { class: 'help', style: 'margin:0;display:flex;gap:6px;align-items:center' }, '시작 달', startInput),
-      h('button', { class: 'btn small', onclick: () => completeQuarterDialog(name) }, '분기 완료')),
-    q.over && h('p', { class: 'notes', style: 'margin:8px 0 0' }, `분기(${q.label})가 끝났습니다. 출석부를 저장한 뒤 [분기 완료]를 눌러 다음 분기를 시작해 주세요.`),
-    h('div', { class: 'row' },
-      h('span', { class: 'label' }, '등록 현황'),
-      h('div', { class: 'reg-counts' },
-        counts.map((c, k) => h('span', {}, `${k + 1}개월차(${store.monthLabel(c.month)}) `, h('b', {}, c.count), '명')),
-        h('span', { class: 'reg-total' }, '총 ', h('b', {}, total), '명'))),
-  ];
-}
-
 async function completeQuarterDialog(name) {
   const q = store.quarterOf(name);
   const { total } = store.registrationCounts(name);
@@ -805,9 +829,8 @@ async function completeQuarterDialog(name) {
   const body = h('div', {},
     h('p', { class: 'msg' }, `${name} 분기(${q.label})를 마칠까요?`),
     h('ul', { class: 'help', style: 'padding-left:20px;line-height:1.8' },
-      h('li', {}, `지금 명단 ${total}명이 비워지고, 다음 분기(${store.monthLabel(next)}부터)가 시작됩니다.`),
-      h('li', {}, '지난 출석 기록과 이번 분기 출석부는 그대로 남습니다.'),
-      h('li', {}, '다음 분기 명단은 [명단 엑셀 불러오기]로 새로 넣어 주세요.')),
+      h('li', {}, `명단 ${total}명이 비워지고 ${store.monthLabel(next)}부터 새 분기가 시작돼요.`),
+      h('li', {}, '출석 기록은 그대로 남아요.')),
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => {
         download(buildBook([name], q.start, 3), `${store.isDemo ? '체험_' : ''}출석부_${name}_${q.start.replace('-', '년')}월부터3개월.xlsx`);
@@ -819,38 +842,6 @@ async function completeQuarterDialog(name) {
   const r = store.completeQuarter(name);
   toast(`${name}: 다음 분기(${store.monthLabel(r.next)}부터)를 시작했습니다`, { info: true });
   render();
-}
-
-/** 수업 횟수(이번 달부터 석 달) + 빠진 날 조정 */
-function sessionRows(name) {
-  const p = state.programs[name];
-  if (!p.days?.length) {
-    return [h('div', { class: 'row' }, h('span', { class: 'label' }, '수업 횟수'),
-      h('span', { class: 'help', style: 'margin:0' }, '수업 요일을 정하면 달마다 수업 횟수가 나옵니다'))];
-  }
-  const months = [0, 1, 2].map((k) => store.addMonths(store.thisMonth(), k));
-  const pending = store.pendingAdjust(name);
-  // 이번 분기 ~ 석 달 뒤까지 조정한 날
-  const q = store.quarterOf(name);
-  const from = `${q.start}-01`;
-  const decided = Object.entries(p.adjust || {}).filter(([d]) => d >= from).sort(([a], [b]) => a.localeCompare(b));
-  return [
-    h('div', { class: 'row', style: 'align-items:flex-start' },
-      h('span', { class: 'label' }, '수업 횟수'),
-      h('div', { class: 'sess-list' },
-        months.map((m) => h('div', {}, h('b', {}, store.monthLabel(m)), ' ', sessionText(sessions(name, m, 1)))))),
-    pending.length > 0 && h('div', { class: 'adjust-box' },
-      h('b', {}, `조정이 필요한 수업 ${pending.length}건`),
-      h('span', { class: 'help', style: 'margin:0' }, ' 보강할지, 횟수에서 뺄지 정해 주세요'),
-      h('div', { class: 'chips', style: 'margin-top:8px' },
-        pending.map((d) => h('button', { class: 'btn small', onclick: () => adjustDialog(name, d).then((r) => r && render()) },
-          `${md(d)} ${store.offReason(name, d) === '휴강' ? '휴강' : store.offReason(name, d)}`)))),
-    decided.length > 0 && h('div', { class: 'row', style: 'align-items:flex-start' },
-      h('span', { class: 'label' }, '조정한 날'),
-      h('div', { class: 'chips' },
-        decided.map(([d, a]) => h('button', { class: 'chip', title: '눌러서 바꾸기', onclick: () => adjustDialog(name, d).then((r) => r && render()) },
-          `${md(d)} ${adjustText(a)}`)))),
-  ];
 }
 
 /**
@@ -881,15 +872,15 @@ async function adjustDialog(name, date, { step = '' } = {}) {
   };
   drawPreview();
   const body = h('div', { style: colorVars(name) },
-    h('p', { class: 'msg' }, `${name} ${md(date)} 수업이 `, h('b', {}, reason === '휴강' ? '휴강' : `${reason}(공휴일)`), '으로 빠집니다.', h('br'), '어떻게 할까요?'),
+    h('p', { class: 'msg' }, h('b', {}, `${name} ${md(date)}`), ` ${reason === '휴강' ? '휴강' : reason}`, h('br'), '보강할까요?'),
     h('div', { class: 'mode-box' },
-      opt('makeup', '보강일 잡기', '다른 날에 수업을 해서 횟수를 맞춥니다. 보강일에도 출석 화면에 이 수업이 나옵니다.',
+      opt('makeup', '보강일 잡기', '다른 날에 수업해서 횟수를 맞춰요.',
         h('div', { class: 'row', style: 'margin:6px 0 0' }, dateInput)),
-      opt('skip', '횟수에서 빼기 (그냥 쉼)', '보강 없이 쉽니다. 그 달 수업 횟수가 하나 줄어듭니다.'),
-      opt('later', '나중에 정하기', "'조정 필요'로 남겨 두고 나중에 [명단 · 수업]에서 정합니다.")),
+      opt('skip', '그냥 쉬기', '그 달 수업 횟수가 1회 줄어요.'),
+      opt('later', '나중에 정하기', '[수업 관리]에 알림으로 남아요.')),
     preview,
     err);
-  const ok = await modal(`수업 조정${step}`, body, [
+  const ok = await modal(`빠진 수업${step}`, body, [
     { label: '닫기', value: false },
     { label: '저장', primary: true, value: () => {
       if (choice === 'makeup') {
@@ -977,9 +968,7 @@ async function offDaysDialog(name) {
   };
   draw();
   const body = h('div', { style: colorVars(name) },
-    h('p', { class: 'help' }, hasDays
-      ? `${store.scheduleText(p)} 수업 날짜만 고를 수 있습니다. 휴강할 날을 모두 누른 뒤 [저장]을 누르세요. 다시 누르면 취소됩니다.`
-      : '휴강할 날을 모두 누른 뒤 [저장]을 누르세요. 수업 요일을 정해 두면 수업 날짜만 고를 수 있어 더 편합니다.'),
+    h('p', { class: 'help' }, '쉬는 날을 모두 누르고 [저장]하세요. 다시 누르면 취소돼요.'),
     h('div', { class: 'cal-nav', style: 'justify-content:center;margin:8px 0' },
       h('button', { type: 'button', class: 'btn small', 'aria-label': '이전 달', onclick: () => shift(-1) }, '‹'),
       title,
@@ -1085,7 +1074,7 @@ function memberDialog(program) {
 
   const cols = ['', 'A', 'B', 'C', 'D', 'E', ''];
   const body = h('div', {},
-    h('p', { class: 'help' }, '명단 엑셀과 같은 모양입니다. 이름이나 뒷자리 칸을 눌러 고치면 바로 저장되고, 그분의 지난 출석 기록도 함께 옮겨집니다. 맨 아래 줄에서 새로 추가합니다.'),
+    h('p', { class: 'help' }, '칸을 눌러 바로 고치세요. 맨 아랫줄에서 추가해요.'),
     h('div', { class: 'row', style: 'margin:0 0 8px' }, filter, count,
       h('button', { type: 'button', class: 'btn small', onclick: () => download(rosterSheet(program), `${store.isDemo ? '체험_' : ''}명단_${program}.xlsx`) }, '엑셀로 받기')),
     h('div', { class: 'xl-wrap' },
@@ -1098,13 +1087,21 @@ function memberDialog(program) {
             h('th', { class: 'hd' }, ''))),
         tbody)),
     err,
-    h('p', { class: 'help' }, '이 기기에는 이름·뒷자리·수업만 저장되므로 원본 엑셀의 생년월일·금액·결제 칸은 나오지 않습니다.'));
+    null);
   modal(`${program} 명단`, body, [{ label: '닫기', value: true, primary: true }], { wide: true }).then(render);
 }
 
 function tabGrid(panel) {
   const names = store.programNames();
   if (!names.length) return panel.append(h('div', { class: 'box' }, h('p', {}, '명단을 먼저 불러와 주세요.')));
+  // 반별 수업 횟수 (모든 수업, 달 하나)
+  const monthInput = h('input', { type: 'month', class: 'input', value: ui.countMonth, onchange: (e) => { if (e.target.value) { ui.countMonth = e.target.value; render(); } } });
+  panel.append(h('div', { class: 'box' },
+    h('div', { class: 'row', style: 'margin:0 0 10px;justify-content:space-between' },
+      h('h3', { style: 'margin:0' }, '반별 수업 횟수'), monthInput),
+    sessionTable(ui.countMonth) || h('p', {}, '수업 요일을 정하면 횟수가 나와요.'),
+    h('p', { class: 'help' }, '실제 수업 = 정규 − 휴강 + 보강')));
+  panel.append(h('h3', { style: 'margin:8px 0 0' }, '수업별 출석표'));
   if (!names.includes(ui.gridProgram)) ui.gridProgram = ui.program && names.includes(ui.program) ? ui.program : names[0];
   const program = ui.gridProgram;
   const p = state.programs[program];
@@ -1122,11 +1119,11 @@ function tabGrid(panel) {
           names.map((n) => h('option', { value: n, selected: n === program }, n)))),
       h('label', { class: 'field' }, '달',
         h('input', { type: 'month', value: ui.gridMonth, onchange: (e) => { if (e.target.value) { ui.gridMonth = e.target.value; render(); } } }))),
-    h('p', { class: 'help' }, '칸을 누르면 출석(○)과 결석이 바뀝니다. 지난 날짜를 고칠 때 쓰세요.'),
-    dates.length > 0 && h('p', { class: 'count-note' }, `이 달 수업 ${heldCount}회` + (dates.length - heldCount ? ` (휴강·공휴일 ${dates.length - heldCount}회 제외)` : '')));
+    dates.length > 0 && h('p', { class: 'count-note' }, `이 달 수업 ${heldCount}회` + (dates.length - heldCount ? ` (휴강 ${dates.length - heldCount}회 제외)` : '')),
+    h('p', { class: 'help' }, '칸을 누르면 출석(○)과 결석이 바뀌어요.'));
 
   if (!dates.length) {
-    panel.append(h('div', { class: 'box' }, h('p', {}, '이 달에 표시할 수업 날짜가 없습니다. [명단 · 수업] 탭에서 수업 요일을 선택해 주세요.')));
+    panel.append(h('div', { class: 'box' }, h('p', {}, '이 달에는 수업 날짜가 없어요. [수업 관리] → [설정]에서 요일을 정해 주세요.')));
     return;
   }
   const table = h('table', { class: 'sheet' },
@@ -1159,8 +1156,8 @@ function tabExport(panel) {
   const stale = !state.lastExport || Date.now() - state.lastExport > 14 * 864e5;
   panel.append(
     h('div', { class: 'box' },
-      h('h3', {}, '출석부 엑셀로 저장'),
-      h('p', {}, '수업별로 시트가 나뉜 출석부 엑셀이 만들어집니다. 출석 기록이 없어도 명단과 수업 날짜가 채워진 빈 출석부로 인쇄할 수 있습니다.'),
+      h('h3', {}, '출석부 엑셀 저장'),
+      h('p', {}, '수업마다 시트가 나뉜 출석부가 다운로드 폴더에 저장돼요. 빈 출석부로 인쇄해도 돼요.'),
       h('div', { class: 'row' },
         h('label', { class: 'field' }, '수업',
           h('select', { onchange: (e) => (ui.bookProgram = e.target.value) },
@@ -1168,24 +1165,21 @@ function tabExport(panel) {
             names.map((n) => h('option', { value: n, selected: n === ui.bookProgram }, n)))),
         h('label', { class: 'field' }, '기간',
           h('select', { onchange: (e) => { ui.bookMonths = Number(e.target.value); render(); } },
-            h('option', { value: '0', selected: ui.bookMonths === 0 }, '수업별 이번 분기 (3개월)'),
-            h('option', { value: '1', selected: ui.bookMonths === 1 }, '1개월'),
-            h('option', { value: '3', selected: ui.bookMonths === 3 }, '3개월 (시작 달 직접 선택)'))),
+            h('option', { value: '0', selected: ui.bookMonths === 0 }, '이번 분기'),
+            h('option', { value: '1', selected: ui.bookMonths === 1 }, '한 달'),
+            h('option', { value: '3', selected: ui.bookMonths === 3 }, '석 달 (직접 고르기)'))),
         ui.bookMonths !== 0 && h('label', { class: 'field' }, '시작 달',
           h('input', { type: 'month', value: ui.bookMonth, onchange: (e) => e.target.value && (ui.bookMonth = e.target.value) }))),
-      ui.bookMonths === 0 && h('p', { class: 'help' }, '수업마다 자기 분기로 만듭니다: ' +
-        names.map((n) => `${n} ${store.quarterOf(n).label}`).join(', ')),
+      ui.bookMonths === 0 && h('p', { class: 'help' }, names.map((n) => `${n} ${store.quarterOf(n).label}`).join(' · ')),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', disabled: !names.length, onclick: saveBook }, '출석부 엑셀 저장')),
-      h('p', { class: stale ? 'notes' : 'help' }, `마지막 저장: ${fmtTime(state.lastExport)}` + (stale ? ' — 기기 고장에 대비해 2주에 한 번은 저장해 두세요.' : ''))),
+      h('p', { class: stale ? 'notes' : 'help' }, `마지막 저장: ${fmtTime(state.lastExport)}` + (stale ? ' — 2주에 한 번은 저장해 두세요.' : ''))),
     h('div', { class: 'box' },
-      h('h3', {}, '태블릿 2대의 기록 합치기'),
-      h('p', {}, '태블릿마다 기록이 따로 쌓입니다. 한 달에 한 번(또는 필요할 때) 아래처럼 합칩니다.'),
-      h('ol', { class: 'help', style: 'padding-left:22px' },
-        h('li', {}, '각 태블릿에서 [출석부 엑셀 저장]을 누릅니다.'),
-        h('li', {}, '저장된 파일을 담당자 PC 또는 복지관 내부 저장소로 옮깁니다.'),
-        h('li', {}, 'PC(또는 한쪽 태블릿)에서 이 화면을 열고 [다른 기기 파일 합치기]로 다른 기기의 파일을 불러옵니다.'),
-        h('li', {}, '합친 뒤 다시 [출석부 엑셀 저장]을 누르면 두 기기 기록이 모두 담긴 출석부가 됩니다.')),
+      h('h3', {}, '여러 기기 기록 합치기'),
+      h('ol', { class: 'help', style: 'padding-left:22px;line-height:1.8' },
+        h('li', {}, '각 태블릿에서 [출석부 엑셀 저장]'),
+        h('li', {}, '파일을 한 기기(담당자 PC 등)로 옮기기'),
+        h('li', {}, '그 기기에서 아래 [다른 기기 파일 합치기]')),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: importFile }, '다른 기기 파일 합치기'))));
 }
 
@@ -1212,12 +1206,12 @@ function tabSettings(panel) {
   panel.append(
     h('div', { class: 'box' },
       h('h3', {}, '이 기기 이름'),
-      h('p', {}, '태블릿이 2대일 때 어느 기기의 파일인지 구분하려고 씁니다. 저장 파일 이름에도 붙습니다.'),
+      h('p', {}, '기기가 여러 대일 때 구분용이에요.'),
       h('div', { class: 'row' }, device,
         h('button', { class: 'btn', onclick: () => { state.device = device.value.trim(); store.save(); toast('저장했습니다', { info: true }); render(); } }, '저장'))),
     h('div', { class: 'box' },
       h('h3', {}, '관리 비밀번호 바꾸기'),
-      h('p', {}, '봉사자분들이 실수로 명단을 바꾸지 않도록 막는 용도입니다.'),
+
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: async () => {
           const a = await askPin('새 비밀번호');
@@ -1228,7 +1222,7 @@ function tabSettings(panel) {
         } }, '비밀번호 바꾸기'))),
     h('div', { class: 'box' },
       h('h3', {}, '이 기기의 모든 기록 지우기'),
-      h('p', {}, '기기를 더 이상 쓰지 않거나 다른 곳에 넘길 때 사용하세요. 명단과 출석 기록이 이 기기에서 모두 지워지고 되돌릴 수 없습니다. 지우기 전에 [출석부 엑셀 저장]을 먼저 해 두세요.'),
+      h('p', {}, '기기를 넘기거나 폐기할 때만 쓰세요. 되돌릴 수 없으니 먼저 엑셀 저장을 해 두세요.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn danger', onclick: async () => {
           const input = h('input', { class: 'input', placeholder: '전체삭제', style: 'width:100%' });
@@ -1242,7 +1236,7 @@ function tabSettings(panel) {
     holidayBox(),
     retentionBox(),
     diagnosticsBox(),
-    h('p', { class: 'help' }, `출석부 앱 버전 ${APP_VERSION}. 이 앱은 명단과 출석 기록을 이 기기 안에만 저장하며 외부 서버로 보내지 않습니다(보내는 기능 자체가 막혀 있습니다). 저장 항목: 이름, 전화번호 뒷 4자리, 수업 이름, 출석 시각.`));
+    h('p', { class: 'help' }, `버전 ${APP_VERSION} · 명단과 출석 기록은 이 기기 안에만 저장되고 밖으로 보내지 않아요.`));
 }
 
 function holidayBox() {
@@ -1255,10 +1249,10 @@ function holidayBox() {
   return h('div', { class: 'box' },
     h('h3', {}, '공휴일 자동 휴강'),
     h('label', { style: 'display:flex;gap:10px;align-items:center;font-size:18px;margin:8px 0' }, cb, '공휴일·대체공휴일·선거일에는 모든 수업을 휴강으로 표시'),
-    h('p', {}, `수업마다 [명단 · 수업]에서 '공휴일에도 이 수업을 함'을 체크하면 그 수업만 예외가 됩니다. 공휴일 정보는 ${lastYear}년 12월까지 들어 있습니다.`),
+    h('p', {}, `공휴일에도 하는 수업은 [수업 관리] → [설정]에서 따로 체크하세요. (${lastYear}년까지 들어 있음)`),
     soonEnd && h('p', { class: 'notes' }, `${lastYear + 1}년 공휴일 정보가 아직 없습니다. 개발자에게 앱 업데이트를 요청해 주세요. 그동안은 [달력에서 고르기]로 직접 휴강일을 넣으면 됩니다.`),
     upcoming.length > 0 && h('p', {}, '다가오는 공휴일: ' + upcoming.map(([d, n]) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))} ${n}`).join(', ')),
-    h('p', {}, '정부가 임시공휴일을 새로 정하면 [달력에서 고르기]로 그 날짜를 휴강으로 넣어 주세요.'));
+    h('p', {}, '임시공휴일은 [휴강·보강]에서 직접 넣어 주세요.'));
 }
 
 function retentionBox() {
@@ -1267,7 +1261,7 @@ function retentionBox() {
   const old = Object.keys(state.records).filter((d) => d < cutoff).length;
   return h('div', { class: 'box' },
     h('h3', {}, '오래된 기록 정리'),
-    h('p', {}, `개인정보는 필요한 기간만 보관하는 것이 좋습니다. ${cutoff.slice(0, 4)}년 ${Number(cutoff.slice(5, 7))}월 1일 이전(1년 넘은) 출석 기록을 이 기기에서 지웁니다. 지우기 전에 그 기간의 출석부 엑셀을 저장해 두세요.`),
+    h('p', {}, `1년 지난 출석 기록(${cutoff.slice(0, 4)}년 ${Number(cutoff.slice(5, 7))}월 이전)을 지워요. 먼저 엑셀 저장을 해 두세요.`),
     h('div', { class: 'row' },
       h('button', { class: 'btn', disabled: !old, onclick: async () => {
         if (!(await confirmBox('오래된 기록 정리', `${cutoff} 이전 ${old}일치 출석 기록을 지울까요?\n되돌릴 수 없습니다.`, '지우기', true))) return;
@@ -1293,7 +1287,7 @@ function diagnosticsBox() {
   area.value = text;
   return h('div', { class: 'box' },
     h('h3', {}, '문제가 생겼을 때'),
-    h('p', {}, '개발자에게 아래 내용과 화면 사진만 보내 주세요. 이름·전화번호 같은 개인정보는 들어 있지 않습니다. 명단이나 출석부 엑셀 파일은 보내지 마세요.'),
+    h('p', {}, '아래 내용을 복사해 개발자에게 보내 주세요. 개인정보는 들어 있지 않아요. (명단·엑셀 파일은 보내지 마세요)'),
     area,
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: async () => {
