@@ -529,7 +529,9 @@ table.xl tr.new td { background: #f6fbf7; }
 /* ---------- 분기 · 누적 명단 ---------- */
 .mode-box { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .mode-opt { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
-.mode-opt input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+/* 동그란 선택 버튼만 작게 (같은 상자 안의 날짜 칸까지 줄어들지 않게) */
+.mode-opt > input[type='radio'] { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+.mode-opt input[type='date'] { width: auto; min-width: 190px; height: auto; min-height: 48px; font-size: 18px; }
 .mode-opt span { display: flex; flex-direction: column; gap: 2px; }
 .mode-opt small { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .mode-opt:has(input:checked) { border-color: var(--primary); background: var(--done); }
