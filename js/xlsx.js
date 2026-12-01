@@ -218,6 +218,8 @@ export function readCsv(buffer, name) {
 
 // 스타일 번호 (styles.xml 의 cellXfs 순서)
 export const S = { title: 1, header: 2, center: 3, left: 4, off: 5, info: 6, total: 7, mark: 8 };
+// 조건부 서식 색 번호 (styles.xml 의 dxfs 순서)
+export const DXF = { green: 0, yellow: 1, gray: 2, red: 3 };
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -251,6 +253,12 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="표준" xfId="0" builtinId="0"/></cellStyles>
+<dxfs count="4">
+<dxf><font><color rgb="FF1E6B3A"/></font><fill><patternFill><bgColor rgb="FFD7EFDD"/></patternFill></fill></dxf>
+<dxf><font><color rgb="FF7A5300"/></font><fill><patternFill><bgColor rgb="FFFFF1B8"/></patternFill></fill></dxf>
+<dxf><font><color rgb="FF777777"/></font><fill><patternFill><bgColor rgb="FFE4E4E4"/></patternFill></fill></dxf>
+<dxf><font><b/><color rgb="FFC0392B"/></font></dxf>
+</dxfs>
 </styleSheet>`;
 
 const esc = (s) =>
@@ -291,20 +299,46 @@ function sheetXml(sh) {
     out.push(`<row r="${r + 1}"${ht ? ` ht="${ht}" customHeight="1"` : ''}>`);
     row.forEach((cell, c) => {
       if (cell == null) return;
-      const { v, s } = typeof cell === 'object' ? cell : { v: cell, s: 0 };
+      const { v, s, f } = typeof cell === 'object' ? cell : { v: cell, s: 0 };
       const ref = colName(c) + (r + 1);
       const st = s ? ` s="${s}"` : '';
-      if (v == null || v === '') out.push(`<c r="${ref}"${st}/>`);
+      if (f) out.push(`<c r="${ref}"${st}><f>${esc(f)}</f></c>`);
+      else if (v == null || v === '') out.push(`<c r="${ref}"${st}/>`);
       else if (typeof v === 'number') out.push(`<c r="${ref}"${st}><v>${v}</v></c>`);
       else out.push(`<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`);
     });
     out.push('</row>');
   });
   out.push('</sheetData>');
+  if (sh.autoFilter) out.push(`<autoFilter ref="${sh.autoFilter}"/>`);
   if (sh.merges?.length) {
     out.push(`<mergeCells count="${sh.merges.length}">`);
     sh.merges.forEach((m) => out.push(`<mergeCell ref="${m}"/>`));
     out.push('</mergeCells>');
+  }
+  // 조건부 서식: [{ sqref:'F2:J300', rules:[{ equal:'수강', dxf }, { beginsWith:'대기', dxf }] }]
+  let priority = 1;
+  for (const cf of sh.conditional || []) {
+    const first = cf.sqref.split(':')[0];
+    out.push(`<conditionalFormatting sqref="${cf.sqref}">`);
+    for (const rule of cf.rules) {
+      if (rule.beginsWith != null) {
+        const t = esc(rule.beginsWith);
+        out.push(`<cfRule type="beginsWith" dxfId="${rule.dxf}" priority="${priority++}" operator="beginsWith" text="${t}"><formula>LEFT(${first},${[...rule.beginsWith].length})="${t}"</formula></cfRule>`);
+      } else {
+        const val = typeof rule.equal === 'number' ? rule.equal : `"${esc(rule.equal)}"`;
+        out.push(`<cfRule type="cellIs" dxfId="${rule.dxf}" priority="${priority++}" operator="equal"><formula>${val}</formula></cfRule>`);
+      }
+    }
+    out.push('</conditionalFormatting>');
+  }
+  // 목록에서 고르기: [{ sqref, list:[...], strict:false }] strict 가 아니면 목록 밖 글자(대기12 등)도 적을 수 있다
+  if (sh.validations?.length) {
+    out.push(`<dataValidations count="${sh.validations.length}">`);
+    for (const dv of sh.validations) {
+      out.push(`<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="${dv.strict ? 1 : 0}" sqref="${dv.sqref}"><formula1>"${esc(dv.list.join(','))}"</formula1></dataValidation>`);
+    }
+    out.push('</dataValidations>');
   }
   out.push('<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>');
   if (sh.print) out.push('<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>');
