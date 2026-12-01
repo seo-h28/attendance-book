@@ -104,10 +104,22 @@ export function dateLabel(key) {
 
 export const memberId = (program, name, last4) => `${program}|${name}|${last4}`;
 
+/**
+ * 수업 목록. 같은 묶음(예: 웰빙댄스 초급·중급…)은 함께, 엑셀 칸 순서(order)대로.
+ */
 export function programNames() {
+  const key = (n) => state.programs[n].group || n;
   return Object.keys(state.programs)
     .filter((p) => !state.programs[p].deleted)
-    .sort((a, b) => a.localeCompare(b, 'ko'));
+    .sort((a, b) => key(a).localeCompare(key(b), 'ko')
+      || (state.programs[a].order ?? 0) - (state.programs[b].order ?? 0)
+      || a.localeCompare(b, 'ko'));
+}
+
+/** 같은 묶음의 수업들 (묶음이 없으면 자기 자신만) */
+export function groupMembers(name) {
+  const g = state.programs[name]?.group;
+  return g ? programNames().filter((n) => state.programs[n].group === g) : [name];
 }
 
 // 수업별 색깔: 무지개 순서의 단색. ink = 그 색 위에 쓰는 글자색(밝은 색은 검정 글자)

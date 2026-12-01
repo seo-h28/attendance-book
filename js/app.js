@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -110,6 +110,18 @@ const adjustText = (a) => (!a ? '정하기 전' : a.type === 'makeup' ? `→ ${m
 const offShort = (reason) => (reason === '휴강' ? '휴강' : '공휴일');
 const offLong = (reason) => (reason === '휴강' ? '휴강' : `휴강 · ${reason}`);
 const daysText = (days = []) => store.sortDays(days).map((d) => WEEKDAYS[d]).join('·');
+
+/**
+ * 수업 이름표. 묶음이 있으면 '웰빙댄스' + [초급] 처럼 반을 따로 표시한다.
+ * plain: 색 바탕 없이 글자만 (이미 색 바탕 위에 놓일 때)
+ */
+function progLabel(name, { plain = false } = {}) {
+  const p = state.programs[name] || {};
+  if (!p.group || !p.level) return plain ? name : h('span', { class: 'name-tag' }, name);
+  return h('span', { class: 'prog-label' + (plain ? ' plain' : '') },
+    plain ? p.group : h('span', { class: 'name-tag' }, p.group),
+    h('span', { class: 'lv' }, p.level));
+}
 
 /** 무지개 색 고르기 동그라미. onPick(i) */
 function swatches(selected, onPick) {
@@ -247,7 +259,7 @@ function renderPicker(today) {
     const count = store.membersOf(n).length;
     const s = summary[n];
     return h('button', { class: 'item' + (isToday ? ' today' : ''), style: colorVars(n), onclick: () => { ui.program = n; ui.view = 'check'; ui.query = ''; render(); } },
-      h('b', {}, n),
+      h('b', {}, progLabel(n, { plain: true })),
       h('span', {}, [isToday ? store.timeOn(p, wd) : store.scheduleText(p), `${count}명`].filter(Boolean).join('  ·  ')),
       isToday && s && h('em', { class: 'item-status' + (s.off ? ' off' : '') }, s.off ? `오늘 ${offLong(s.reason)}` : `오늘 ${s.present} / ${s.total}명 출석`));
   };
@@ -325,7 +337,7 @@ function renderCalendar(today) {
         const rate = s.total ? Math.round((s.present / s.total) * 100) : 0;
         return h('div', { class: 'cal-item' + (s.off ? ' off' : ''), style: colorVars(s.name) },
           h('div', { class: 'ci-head' },
-            h('b', {}, s.name),
+            h('b', {}, progLabel(s.name, { plain: true })),
             h('span', {}, [store.timeOn(p, store.parseDate(sel).getDay()), p.teacher && `${p.teacher} 강사`].filter(Boolean).join(' · '))),
           s.makeupOf && h('div', { class: 'ci-makeup' }, `${md(s.makeupOf)} 수업의 보강`),
           s.off ? [h('div', { class: 'ci-status' }, offLong(s.reason)), h('div', { class: 'ci-adjust' + (s.adjust ? '' : ' pending') }, adjustText(s.adjust))]
@@ -376,7 +388,7 @@ function renderCheck(today) {
 
   mount(
     h('header', { class: 'top' },
-      h('button', { class: 'prog-btn', onclick: () => { ui.view = 'pick'; render(); } }, ui.program, h('small', {}, '바꾸기 ▾')),
+      h('button', { class: 'prog-btn', onclick: () => { ui.view = 'pick'; render(); } }, progLabel(ui.program, { plain: true }), h('small', {}, '바꾸기 ▾')),
       h('div', { class: 'date' }, dateLabel(today), nth && h('small', { class: 'nth' }, nth)),
       h('div', { class: 'spacer' }),
       countEl,
@@ -568,18 +580,26 @@ async function importFile() {
   if (backup) return mergeBackup(backup, file.name);
 
   let { roster, notes, waitlists, wide } = parseRoster(sheets);
+  let groupColor = null; // 묶음 수업(웰빙댄스 초급·중급…)은 한 색
+  const groupInfo = {}; // 수업 → { group, level, order }
   if (wide) {
     // '한 사람 한 줄' 양식: 반 이름(초급, 중급…) 앞에 붙일 수업 이름을 한 번 묻는다
     const guess = file.name.replace(/\.[^.]+$/, '').split(/[_\s]/)[0] || '';
     const input = h('input', { class: 'input', value: guess, placeholder: '예: 웰빙댄스', style: 'width:100%;font-size:20px' });
     const classes = Object.keys(roster).concat(Object.keys(waitlists).filter((c) => !(c in roster)));
+    // 이미 같은 묶음이 있으면 그 색, 없으면 아직 안 쓴 색
+    const existingGroup = () => store.programNames().find((n) => state.programs[n].group === input.value.trim());
+    groupColor = existingGroup() ? state.programs[existingGroup()].color : store.freeColor();
     const prefix = await modal('수업 이름 정하기', h('div', { class: 'form' },
       h('p', { class: 'msg' }, `반 ${classes.length}개를 찾았어요: ${classes.join(', ')}`),
-      h('label', { class: 'field' }, '반 이름 앞에 붙일 수업 이름', input),
-      h('p', { class: 'help' }, `예: "${input.value || '웰빙댄스'} ${classes[0] || '초급'}"처럼 만들어져요. 비워 두면 반 이름만 씁니다.`)),
+      h('label', { class: 'field' }, '수업 이름', input),
+      h('div', { class: 'field' }, '색깔 (모든 반이 같은 색)', swatches(groupColor, (i) => (groupColor = i))),
+      h('p', { class: 'help' }, '반은 이름표 옆에 초급·중급처럼 따로 표시돼요.')),
     [{ label: '취소', value: null }, { label: '다음', primary: true, value: () => input.value.trim() }]);
     if (prefix == null) return;
     const rename = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [prefix ? `${prefix} ${k}` : k, v]));
+    if (prefix) classes.forEach((c, i) => (groupInfo[`${prefix} ${c}`] = { group: prefix, level: c, order: i }));
+    else groupColor = null;
     roster = rename(roster);
     waitlists = rename(waitlists);
   }
@@ -626,7 +646,7 @@ async function importFile() {
         const fresh = roster[p].filter((x) => !have.has(store.memberId(p, x.name, x.last4))).length;
         const cb = h('input', { type: 'checkbox', checked: true, style: 'width:24px;height:24px' });
         checks[p] = cb;
-        if (!exists) colors[p] = nextColor();
+        if (!exists) colors[p] = groupColor ?? nextColor();
         const q = exists ? store.quarterOf(p) : null;
         const joinWrap = h('span', {}, joinSelect(p, exists ? q.start : store.thisMonth()));
         if (!exists) quarters[p] = store.thisMonth();
@@ -651,7 +671,7 @@ async function importFile() {
                 } })),
             joinWrap),
           exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `분기(${q.label})가 끝났어요. 새 분기 명단이면 먼저 [설정] → [분기 완료]를 눌러 주세요.`),
-          !exists && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
+          !exists && groupColor == null && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             h('span', { class: 'help', style: 'margin:0' }, '색깔'),
             swatches(colors[p], (i) => (colors[p] = i))));
       })),
@@ -661,7 +681,9 @@ async function importFile() {
   if (!ok) return;
   const chosen = Object.fromEntries(programs.filter((p) => checks[p].checked).map((p) => [p, roster[p]]));
   if (!Object.keys(chosen).length) return;
-  for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p] });
+  for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p], ...groupInfo[p] });
+  // 이미 있던 수업도 묶음 정보는 맞춰 둔다
+  for (const p of Object.keys(chosen)) if (groupInfo[p] && !(p in colors)) store.updateProgram(p, { ...groupInfo[p], color: groupColor ?? state.programs[p].color });
   const r = store.applyRoster(chosen, { mode, joined, waitlists });
   toast(`새로 ${r.added}명 추가했어요` + (r.removed ? ` (빠짐 ${r.removed}명)` : ''), { info: true });
   render();
@@ -714,7 +736,7 @@ function programCard(name) {
   const pending = store.pendingAdjust(name).length;
   return h('div', { class: 'prog-card', style: colorVars(name) },
     h('div', { class: 'pc-head' },
-      h('b', { class: 'name-tag' }, name),
+      h('b', {}, progLabel(name)),
       h('span', { class: 'pc-count' }, h('b', {}, members.length), '명')),
     genderLine(name, members),
     h('dl', { class: 'pc-info' },
@@ -752,7 +774,8 @@ async function programSettingsDialog(name) {
     const q = store.quarterOf(name);
     const { counts, total } = store.registrationCounts(name);
     body.replaceChildren(
-      h('div', { class: 'field' }, '색깔', swatches(p.color ?? 0, (i) => { store.updateProgram(name, { color: i }); draw(); })),
+      h('div', { class: 'field' }, p.group ? `색깔 (${p.group} 모든 반이 함께 바뀜)` : '색깔',
+        swatches(p.color ?? 0, (i) => { for (const n of store.groupMembers(name)) store.updateProgram(n, { color: i }); draw(); })),
       h('div', { class: 'field' }, '요일과 시간', scheduleEditor(p, (s) => store.updateProgram(name, { ...s, time: '' }))),
       h('label', { class: 'field' }, '강사',
         h('input', { class: 'input', value: p.teacher || '', placeholder: '강사 이름', onchange: (e) => store.updateProgram(name, { teacher: e.target.value.trim() }) })),
@@ -940,7 +963,7 @@ function sessionTable(month) {
   const rows = names.map((n) => {
     const s = sessions(n, month, 1);
     return h('tr', { style: colorVars(n) },
-      h('td', {}, h('span', { class: 'name-tag' }, n)),
+      h('td', {}, progLabel(n)),
       h('td', {}, daysText(state.programs[n].days)),
       h('td', {}, s.regular),
       h('td', {}, s.offCount || ''),
