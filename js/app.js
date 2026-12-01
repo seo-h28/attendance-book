@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -567,7 +567,22 @@ async function importFile() {
   try { backup = findBackup(sheets); } catch {}
   if (backup) return mergeBackup(backup, file.name);
 
-  const { roster, notes } = parseRoster(sheets);
+  let { roster, notes, waitlists, wide } = parseRoster(sheets);
+  if (wide) {
+    // '한 사람 한 줄' 양식: 반 이름(초급, 중급…) 앞에 붙일 수업 이름을 한 번 묻는다
+    const guess = file.name.replace(/\.[^.]+$/, '').split(/[_\s]/)[0] || '';
+    const input = h('input', { class: 'input', value: guess, placeholder: '예: 웰빙댄스', style: 'width:100%;font-size:20px' });
+    const classes = Object.keys(roster).concat(Object.keys(waitlists).filter((c) => !(c in roster)));
+    const prefix = await modal('수업 이름 정하기', h('div', { class: 'form' },
+      h('p', { class: 'msg' }, `반 ${classes.length}개를 찾았어요: ${classes.join(', ')}`),
+      h('label', { class: 'field' }, '반 이름 앞에 붙일 수업 이름', input),
+      h('p', { class: 'help' }, `예: "${input.value || '웰빙댄스'} ${classes[0] || '초급'}"처럼 만들어져요. 비워 두면 반 이름만 씁니다.`)),
+    [{ label: '취소', value: null }, { label: '다음', primary: true, value: () => input.value.trim() }]);
+    if (prefix == null) return;
+    const rename = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [prefix ? `${prefix} ${k}` : k, v]));
+    roster = rename(roster);
+    waitlists = rename(waitlists);
+  }
   const programs = Object.keys(roster);
   if (!programs.length) return modal('명단을 찾지 못했습니다', '엑셀 첫 부분에 "이름"과 "전화번호" 제목 칸이 있는지 확인해 주세요.\n[빈 명단 양식 받기]로 받은 양식을 쓰면 가장 확실합니다.' + (notes.length ? '\n\n' + notes.join('\n') : ''));
 
@@ -615,12 +630,16 @@ async function importFile() {
         const q = exists ? store.quarterOf(p) : null;
         const joinWrap = h('span', {}, joinSelect(p, exists ? q.start : store.thisMonth()));
         if (!exists) quarters[p] = store.thisMonth();
+        const men = roster[p].filter((x) => x.gender === '남').length;
+        const women = roster[p].filter((x) => x.gender === '여').length;
+        const waits = waitlists[p]?.length || 0;
         return h('div', { class: 'import-row' },
           h('label', { style: 'display:flex;gap:12px;align-items:center;font-size:19px;flex-wrap:wrap' },
             cb, h('b', {}, p),
-            h('span', { class: 'help', style: 'margin:0' }, exists
+            h('span', { class: 'help', style: 'margin:0' }, (exists
               ? `새로 ${fresh}명 (지금 ${current.length}명)`
-              : `${roster[p].length}명 · 새 수업`)),
+              : `${roster[p].length}명 · 새 수업`)
+              + (men + women ? ` · 남 ${men} · 여 ${women}` : '') + (waits ? ` · 대기 ${waits}명` : ''))),
           h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             exists
               ? h('span', { class: 'help', style: 'margin:0' }, `분기 ${q.label}`)
@@ -637,13 +656,13 @@ async function importFile() {
             swatches(colors[p], (i) => (colors[p] = i))));
       })),
     notes.length > 0 && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
-    h('p', { class: 'help' }, '이름과 전화 뒷 4자리만 저장합니다.'));
+    h('p', { class: 'help' }, wide ? '이름, 전화 뒷 4자리, 성별·구분·납부만 저장합니다.' : '이름과 전화 뒷 4자리만 저장합니다.'));
   const ok = await modal('명단 불러오기', body, [{ label: '취소', value: false }, { label: '명단 적용', value: true, primary: true }]);
   if (!ok) return;
   const chosen = Object.fromEntries(programs.filter((p) => checks[p].checked).map((p) => [p, roster[p]]));
   if (!Object.keys(chosen).length) return;
   for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p] });
-  const r = store.applyRoster(chosen, { mode, joined });
+  const r = store.applyRoster(chosen, { mode, joined, waitlists });
   toast(`새로 ${r.added}명 추가했어요` + (r.removed ? ` (빠짐 ${r.removed}명)` : ''), { info: true });
   render();
 }
@@ -697,6 +716,7 @@ function programCard(name) {
     h('div', { class: 'pc-head' },
       h('b', { class: 'name-tag' }, name),
       h('span', { class: 'pc-count' }, h('b', {}, members.length), '명')),
+    genderLine(name, members),
     h('dl', { class: 'pc-info' },
       h('dt', {}, '요일'), h('dd', {}, store.scheduleText(p) || h('span', { class: 'warn-text' }, '요일을 정해 주세요')),
       p.teacher && [h('dt', {}, '강사'), h('dd', {}, p.teacher)],
@@ -709,6 +729,19 @@ function programCard(name) {
       h('button', { class: 'btn small', onclick: () => memberDialog(name) }, '명단'),
       h('button', { class: 'btn small', onclick: () => offAdjustDialog(name) }, '휴강·보강'),
       h('button', { class: 'btn small', onclick: () => programSettingsDialog(name) }, '설정')));
+}
+
+/** '남 40 · 여 38 · 대기 12 · 미납 3' (성별 정보가 있는 수업만) */
+function genderLine(name, members) {
+  const men = members.filter((m) => m.gender === '남').length;
+  const women = members.filter((m) => m.gender === '여').length;
+  const wait = state.programs[name].waitlist?.length || 0;
+  const unpaid = members.filter((m) => m.paid === '미납').length;
+  if (!men && !women && !wait) return null;
+  return h('div', { class: 'pc-gender' },
+    h('span', {}, '남 ', h('b', {}, men)), h('span', {}, '여 ', h('b', {}, women)),
+    wait > 0 && h('span', {}, '대기 ', h('b', {}, wait)),
+    unpaid > 0 && h('span', { class: 'warn-text' }, `미납 ${unpaid}`));
 }
 
 /** 수업 설정: 색깔, 요일·시간, 강사, 분기, 공휴일, 삭제 (바로 저장) */
@@ -990,6 +1023,20 @@ async function offDaysDialog(name) {
   render();
 }
 
+/** 대기자 목록 (명단 엑셀에서 불러온 그대로, 성별·순번 순) */
+function waitlistBlock(program) {
+  const list = state.programs[program]?.waitlist || [];
+  if (!list.length) return null;
+  return h('div', { class: 'box-soft' },
+    h('b', {}, `대기자 ${list.length}명`), h('span', { class: 'help' }, ' (명단 엑셀을 다시 불러오면 바뀌어요)'),
+    ['남', '여', ''].map((g) => {
+      const part = list.filter((w) => (w.gender || '') === g);
+      if (!part.length) return null;
+      return h('p', { style: 'margin:6px 0 0;line-height:1.7' }, h('b', {}, g ? `${g}: ` : ''),
+        part.map((w) => `대기${w.order === 999 ? '' : w.order} ${w.name}`).join(', '));
+    }));
+}
+
 /** 명단을 엑셀 화면처럼 보여 주고, 칸을 눌러 바로 고친다 */
 function memberDialog(program) {
   const filter = h('input', { class: 'input', placeholder: '이름 찾기 (초성도 됨: ㄱㅁㅈ)', style: 'flex:1;min-width:160px' });
@@ -1039,7 +1086,7 @@ function memberDialog(program) {
         h('td', {}, nameEl),
         h('td', {}, tailEl),
         h('td', { class: 'ro' }, program),
-        h('td', { class: 'ro' }, [m.extra && '명단 외 추가', dup.has(m.name) && '동명이인'].filter(Boolean).join(', ')),
+        h('td', { class: 'ro' }, [m.gender, m.kind, m.paid === '미납' && '미납', m.extra && '명단 외 추가', dup.has(m.name) && '동명이인'].filter(Boolean).join(' · ')),
         h('td', { class: 'act' }, h('button', { type: 'button', 'aria-label': `${m.name} 명단에서 빼기`, onclick: async () => {
           if (await confirmBox('명단에서 빼기', `${m.name} 님을 ${program} 명단에서 뺄까요?\n지난 출석 기록은 남습니다.`, '빼기', true)) { store.removeMember(m.id); draw(); }
         } }, '빼기')));
@@ -1087,6 +1134,7 @@ function memberDialog(program) {
             h('th', { class: 'hd' }, ''))),
         tbody)),
     err,
+    waitlistBlock(program),
     null);
   modal(`${program} 명단`, body, [{ label: '닫기', value: true, primary: true }], { wide: true }).then(render);
 }

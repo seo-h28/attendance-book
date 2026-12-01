@@ -76,6 +76,8 @@ function registrationText(members, startMonth, months) {
   return `등록 ${members.length}명` + (months > 1 && parts.length > 1 ? ` (${parts.join(' · ')})` : '');
 }
 
+const genderRank = (m) => (m.gender === '남' ? 0 : m.gender === '여' ? 1 : 2);
+
 function programSheet(program, startMonth, months) {
   const p = state.programs[program] || { days: [], off: [] };
   const dates = classDates(program, startMonth, months);
@@ -94,7 +96,10 @@ function programSheet(program, startMonth, months) {
       const j = joinedOf(mb);
       return j <= endMonth && (mb.active || j >= startMonth);
     })
-    .sort((a, b) => joinedOf(a).localeCompare(joinedOf(b)) || a.name.localeCompare(b.name, 'ko') || a.last4.localeCompare(b.last4));
+    .sort((a, b) => genderRank(a) - genderRank(b) || joinedOf(a).localeCompare(joinedOf(b)) || a.name.localeCompare(b.name, 'ko') || a.last4.localeCompare(b.last4));
+  // 성별 정보가 있으면 성별 칸을 넣고 남 → 여 순서로
+  const hasGender = members.some((m) => m.gender);
+  const hasKind = members.some((m) => m.kind);
   const dup = duplicateNames(members);
 
   const [y, m] = startMonth.split('-').map(Number);
@@ -104,7 +109,8 @@ function programSheet(program, startMonth, months) {
       ? `${y}년 ${m}월`
       : `${y}년 ${m}월 ~ ${lastMonth.getFullYear() !== y ? lastMonth.getFullYear() + '년 ' : ''}${lastMonth.getMonth() + 1}월`;
 
-  const FIRST = 4; // 번호, 이름, 구분, 등록
+  // 번호, 이름, (성별), 뒷자리(동명이인만), (신규/기존), 등록
+  const FIRST = 4 + (hasGender ? 1 : 0) + (hasKind ? 1 : 0);
   const totalCol = FIRST + dates.length;
   const rows = [];
   const merges = [];
@@ -122,9 +128,10 @@ function programSheet(program, startMonth, months) {
   merges.push(`A2:${lastColName}2`);
 
   // 3행: 월, 4행: 일(요일)
-  const head1 = [{ v: '번호', s: S.header }, { v: '이름', s: S.header }, { v: '구분', s: S.header }, { v: '등록', s: S.header }];
-  const head2 = [{ v: '', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }];
-  merges.push('A3:A4', 'B3:B4', 'C3:C4', 'D3:D4');
+  const lead = ['번호', '이름', ...(hasGender ? ['성별'] : []), '뒷자리', ...(hasKind ? ['구분'] : []), '등록'];
+  const head1 = lead.map((v) => ({ v, s: S.header }));
+  const head2 = lead.map(() => ({ v: '', s: S.header }));
+  lead.forEach((_, i) => merges.push(`${colName(i)}3:${colName(i)}4`));
   let i = 0;
   while (i < dates.length) {
     const month = dates[i].slice(0, 7);
@@ -146,8 +153,10 @@ function programSheet(program, startMonth, months) {
   members.forEach((mb, n) => {
     const row = [
       { v: n + 1, s: S.center },
-      { v: mb.name + (mb.removed ? ' (취소)' : '') + (mb.extra ? ' *' : ''), s: S.left },
+      { v: mb.name + (mb.removed ? ' (취소)' : '') + (mb.paid === '미납' ? ' (미납)' : '') + (mb.extra ? ' *' : ''), s: S.left },
+      ...(hasGender ? [{ v: mb.gender || '', s: S.center }] : []),
       { v: dup.has(mb.name) ? mb.last4 : '', s: S.center },
+      ...(hasKind ? [{ v: mb.kind || '', s: S.center }] : []),
       { v: monthLabel(joinedOf(mb)), s: S.center },
     ];
     let total = 0;
@@ -160,7 +169,7 @@ function programSheet(program, startMonth, months) {
     rows.push(row);
   });
 
-  const sum = [{ v: '', s: S.header }, { v: '출석 인원', s: S.header }, { v: '', s: S.header }, { v: '', s: S.header }];
+  const sum = lead.map((_, i) => ({ v: i === 1 ? '출석 인원' : '', s: S.header }));
   dates.forEach((d, k) => {
     sum[FIRST + k] = { v: members.filter((mb) => getRecord(d, mb.id)).length, s: S.total };
   });
@@ -168,6 +177,18 @@ function programSheet(program, startMonth, months) {
   rows.push(sum);
 
   if (members.some((x) => x.extra)) rows.push([], [{ v: '* 표시: 명단에 없어 출석 체크 화면에서 추가된 분', s: S.info }]);
+  // 대기자 목록 (명단 엑셀에서 불러온 것)
+  const waits = p.waitlist || [];
+  if (waits.length) {
+    rows.push([], [{ v: `대기자 ${waits.length}명 — 빈자리가 생기면 같은 성별 순번대로`, s: S.title }]);
+    rows.push(['순번', '이름', ...(hasGender ? ['성별'] : []), '구분'].map((v) => ({ v, s: S.header })));
+    for (const w of waits) rows.push([
+      { v: w.order === 999 ? '' : `대기${w.order}`, s: S.center },
+      { v: w.name, s: S.left },
+      ...(hasGender ? [{ v: w.gender || '', s: S.center }] : []),
+      { v: w.kind || '', s: S.center },
+    ]);
+  }
   if (!dates.length) rows.push([], [{ v: '※ 수업 요일이 설정되지 않았습니다. 관리 > 프로그램에서 요일을 선택하면 날짜 칸이 만들어집니다.', s: S.info }]);
 
   const heights = [];
@@ -178,7 +199,7 @@ function programSheet(program, startMonth, months) {
     rows,
     merges,
     heights,
-    cols: [5, 11, 6, 6, ...dates.map(() => 4.5), 6],
+    cols: [5, 11, ...(hasGender ? [5] : []), 6, ...(hasKind ? [6] : []), 6, ...dates.map(() => 4.5), 6],
     freeze: [FIRST, 4],
     print: true,
     printTitleRows: 4,

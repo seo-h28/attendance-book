@@ -352,8 +352,14 @@ export function removeMember(id) {
  * - mode 'replace': 파일에 없는 분은 명단에서 뺀다. 지난 출석 기록은 그대로 남긴다.
  * joined: {수업: 'YYYY-MM'} 새로 더해지는 분의 등록 달
  */
-export function applyRoster(roster /* {program: [{name,last4}]} */, { mode = 'add', joined = {} } = {}) {
+export function applyRoster(roster /* {program: [{name,last4,gender?,kind?,paid?}]} */, { mode = 'add', joined = {}, waitlists = {} } = {}) {
   const now = Date.now();
+  // 성별·구분·납부: 파일에 있으면 담는다 (없으면 예전 값 유지)
+  const extra = (p, prev) => ({
+    gender: p.gender || prev?.gender || '',
+    kind: p.kind || prev?.kind || '',
+    paid: p.paid || prev?.paid || '',
+  });
   let added = 0;
   let kept = 0;
   let removed = 0;
@@ -366,11 +372,15 @@ export function applyRoster(roster /* {program: [{name,last4}]} */, { mode = 'ad
       const prev = state.members[id];
       if (prev?.active) {
         kept++;
+        const ex = extra(p, prev);
+        if (ex.gender !== (prev.gender || '') || ex.kind !== (prev.kind || '') || ex.paid !== (prev.paid || '')) Object.assign(prev, ex, { u: now });
         continue;
       }
       added++;
-      state.members[id] = { id, program, name: p.name, last4: p.last4, active: true, extra: false, joined: joined[program] || thisMonth(), u: now };
+      state.members[id] = { id, program, name: p.name, last4: p.last4, active: true, extra: false, joined: joined[program] || thisMonth(), ...extra(p), u: now };
     }
+    // 대기자 명단은 파일 내용으로 통째로 바꾼다
+    if (waitlists[program]) updateProgram(program, { waitlist: waitlists[program].map(({ name, last4, gender, kind, order }) => ({ name, last4, gender, kind, order })) });
     if (mode !== 'replace') continue;
     for (const m of Object.values(state.members)) {
       if (m.program === program && m.active && !keep.has(m.id)) {

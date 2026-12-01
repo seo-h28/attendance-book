@@ -573,3 +573,7 @@ table.sess-table td.warn { color: var(--warn); font-weight: 700; }
 .check-line input { width: 22px; height: 22px; }
 .danger-zone { border-top: 1px solid var(--line); padding-top: 12px; }
 .box-soft { background: var(--bg); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+
+/* 웰빙댄스: 남·여·대기 */
+.pc-gender { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 16px; color: var(--muted); margin-top: -4px; }
+.pc-gender b { color: var(--ink); font-size: 18px; }

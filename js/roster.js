@@ -10,6 +10,17 @@ const NAME_RE = /^(이름|성명|성함|회원명|이용자명|참가자명|수�
 const PHONE_RE = /(전화|연락처|핸드폰|휴대폰|휴대전화|폰번호)/;
 const PROGRAM_RE = /^(프로그램명?|강좌명?|수업명?|과목명?|신청프로그램)$/;
 const SKIP_NAME_RE = /^(합계|소계|총계|계|비고|이름|성명|번호|no\.?)$/i;
+// 웰빙댄스처럼 '한 사람 한 줄 + 반마다 칸' 양식: 반 칸에 수강 / 대기N / 취소
+const STATUS_RE = /^(수강|대기\s*\d*|취소)$/;
+const GENDER_RE = /^(성별|남녀|남\/여)$/;
+const KIND_RE = /^(구분|신청구분|신규\/기존)$/;
+const PAY_RE = /^(납부|결제|수납|납부여부|결제여부|수납여부)$/;
+const normGender = (v) => (/^(남|남자|남성|m)$/i.test(clean(v)) ? '남' : /^(여|여자|여성|f)$/i.test(clean(v)) ? '여' : '');
+const normPaid = (v) => {
+  const c = clean(v);
+  if (!c) return '';
+  return /^(완료|납부|o|y|yes|ㅇ|완납|수납)$/i.test(c) ? '완료' : /^(미납|x|n|no|ㄴ)$/i.test(c) ? '미납' : c;
+};
 
 export async function readFile(file) {
   const buf = await file.arrayBuffer();
@@ -60,17 +71,75 @@ function findHeader(rows) {
   return null;
 }
 
+/** 제목 줄에서 반 칸(값이 대부분 수강/대기N/취소인 칸)을 찾는다 */
+function findClassColumns(rows, h) {
+  const header = rows[h.row] || [];
+  const body = rows.slice(h.row + 1);
+  const cols = [];
+  header.forEach((title, c) => {
+    const t = String(title ?? '').trim();
+    if (!t || c === h.name || c === h.phone) return;
+    const vals = body.map((r) => clean(r[c])).filter(Boolean);
+    if (vals.length && vals.filter((v) => STATUS_RE.test(v)).length / vals.length >= 0.6) cols.push({ c, name: t });
+  });
+  return cols;
+}
+
+/** '한 사람 한 줄' 양식 읽기: 반마다 수강자 명단과 대기자 명단 */
+function parseWide(sh, h, classCols, roster, waitlists, notes) {
+  const header = (sh.rows[h.row] || []).map(clean);
+  const g = header.findIndex((c) => GENDER_RE.test(c));
+  const k = header.findIndex((c) => KIND_RE.test(c));
+  const pay = header.findIndex((c) => PAY_RE.test(c));
+  let people = 0;
+  // 반 순서를 엑셀 칸 순서대로 (초급, 중급, …)
+  for (const { name: cls } of classCols) roster[cls] ||= [];
+  for (const row of sh.rows.slice(h.row + 1)) {
+    const name = String(row[h.name] ?? '').trim().replace(/\s+/g, ' ');
+    if (!name || SKIP_NAME_RE.test(clean(name)) || name.length > 20 || !/[가-힣A-Za-z]/.test(name)) continue;
+    const info = {
+      name,
+      last4: h.phone >= 0 ? last4Of(row[h.phone]) : '',
+      gender: g >= 0 ? normGender(row[g]) : '',
+      kind: k >= 0 ? String(row[k] ?? '').trim() : '',
+      paid: pay >= 0 ? normPaid(row[pay]) : '',
+    };
+    people++;
+    for (const { c, name: cls } of classCols) {
+      const v = clean(row[c]);
+      if (v === '수강') {
+        const list = (roster[cls] ||= []);
+        if (!list.some((p) => p.name === info.name && p.last4 === info.last4)) list.push({ ...info });
+      } else if (v.startsWith('대기')) {
+        (waitlists[cls] ||= []).push({ ...info, order: Number(v.replace(/\D/g, '')) || 999 });
+      }
+    }
+  }
+  for (const list of Object.values(waitlists)) list.sort((a, b) => (a.gender || '').localeCompare(b.gender || '') || a.order - b.order);
+  if (g < 0) notes.push(`'${sh.name}' 시트: 성별 칸이 없어 남녀 구분을 못 합니다`);
+  notes.push(`'${sh.name}' 시트: ${people}명, 반 ${classCols.length}개(${classCols.map((x) => x.name).join(', ')})`);
+}
+
 /**
- * @returns {{roster: Object<string, {name:string,last4:string}[]>, notes: string[]}}
+ * @returns {{roster: Object<string, {name:string,last4:string}[]>, notes: string[],
+ *            waitlists: Object<string, object[]>, wide: boolean}}
  */
 export function parseRoster(sheets) {
   const roster = {};
+  const waitlists = {};
   const notes = [];
+  let wide = false;
   for (const sh of sheets) {
     if (sh.hidden || sh.name === BACKUP_SHEET) continue;
     const h = findHeader(sh.rows);
     if (!h) {
-      notes.push(`'${sh.name}' 시트: 이름/전화번호 제목 칸을 찾지 못해 건너뜀`);
+      if (sh.rows.some((r) => r.some((c) => clean(c)))) notes.push(`'${sh.name}' 시트: 명단이 아니라서 건너뜀`);
+      continue;
+    }
+    const classCols = h.program < 0 ? findClassColumns(sh.rows, h) : [];
+    if (classCols.length) {
+      wide = true;
+      parseWide(sh, h, classCols, roster, waitlists, notes);
       continue;
     }
     let count = 0;
@@ -94,7 +163,7 @@ export function parseRoster(sheets) {
       count++;
       if (!last4) noPhone++;
     }
-    if (!count) notes.push(`'${sh.name}' 시트: 명단이 비어 있음`);
+    if (!count) continue; // 안내문 같은 시트
     else if (noPhone) notes.push(`'${sh.name}' 시트: ${noPhone}명은 전화번호가 없어 뒷자리 구분 불가`);
   }
   // 전화번호가 없는 동명이인은 구분할 수 없으니 알려 준다
@@ -105,5 +174,5 @@ export function parseRoster(sheets) {
       if (c > 1 && list.filter((p) => p.name === n && !p.last4).length) notes.push(`${program}: 동명이인 '${n}' 중 전화번호 없는 분이 있음`);
     }
   }
-  return { roster, notes };
+  return { roster, notes, waitlists, wide };
 }
