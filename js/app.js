@@ -3,11 +3,11 @@ import * as store from './store.js';
 import { state, WEEKDAYS, dateKey, dateLabel } from './store.js';
 import { readFile, parseRoster, findBackup } from './roster.js';
 import { buildBook, rosterTemplate, rosterSheet, download, classDates, sessions, sessionText } from './book.js';
-import { makeDemoData, DEMO_PIN } from './demo.js';
+import { makeDemoData, DEMO_PIN, DEMO_VERSION } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.7.4';
+const APP_VERSION = '1.7.5';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1561,7 +1561,8 @@ function diagnosticsBox() {
 /* ---------- 시작 ---------- */
 
 store.load();
-if (store.isDemo && !store.programNames().length) store.replaceState(makeDemoData());
+// 체험 모드: 처음이거나 가상 데이터가 예전 판이면 새로 만든다 (실제 데이터와는 따로 저장됨)
+if (store.isDemo && (!store.programNames().length || state.demoVersion !== DEMO_VERSION)) store.replaceState(makeDemoData());
 render();
 
 // 자정이 지나거나 화면이 다시 켜지면 날짜를 새로 그린다
