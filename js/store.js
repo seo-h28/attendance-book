@@ -26,6 +26,14 @@ export function load() {
   for (const n of programNames()) if (state.programs[n].color == null) state.programs[n].color = freeColor(n);
   // 분기 기능 이전에 만든 수업은 이번 달을 분기 시작으로 본다 (담당자가 바꿀 수 있음)
   for (const n of programNames()) if (!state.programs[n].quarter) state.programs[n].quarter = thisMonth();
+  // 예전에 묶음 수업을 모두 한 색으로 넣었다면, 반마다 무지개 순서로 다시 나눠 준다
+  const groups = {};
+  for (const n of programNames()) if (state.programs[n].group) (groups[state.programs[n].group] ||= []).push(n);
+  for (const names of Object.values(groups)) {
+    if (names.length > 1 && names.every((n) => state.programs[n].color === state.programs[names[0]].color)) {
+      names.forEach((n) => (state.programs[n].color = (state.programs[n].order ?? 0) % PALETTE.length));
+    }
+  }
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   return state;
 }
@@ -137,6 +145,9 @@ export const PALETTE = [
   { name: '갈색', c: '#6d4c41', ink: '#ffffff' },
   { name: '회색', c: '#546e7a', ink: '#ffffff' },
 ];
+
+// 묶음 수업(웰빙댄스 초급·중급…)의 바탕색. 반마다의 색(color)은 [초급] 같은 반 표시에 쓴다.
+export const GROUP_BG = { name: '베이지', c: '#f1e6d2', ink: '#3b3024' };
 
 /** 다른 수업이 아직 안 쓰는 색 중 첫 번째 */
 export function freeColor(except) {

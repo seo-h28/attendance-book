@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -102,8 +102,15 @@ const fmtTime = (ms) => {
   const d = new Date(ms);
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${store.timeStr(d)}`;
 };
-const paletteVars = (c) => `--pc:${c.c};--pc-ink:${c.ink}`;
-const colorVars = (program) => paletteVars(store.colorOf(program));
+const paletteVars = (c, lv = c) => `--pc:${c.c};--pc-ink:${c.ink};--lv:${lv.c};--lv-ink:${lv.ink}`;
+/**
+ * 수업 색. --pc = 바탕(칸) 색, --lv = 그 반의 색.
+ * 묶음 수업은 바탕이 연한 베이지이고, 반 색은 [초급] 표시·카드 윗줄·달력 등에 쓰인다.
+ */
+const colorVars = (program) => {
+  const own = store.colorOf(program);
+  return state.programs[program]?.group ? paletteVars(store.GROUP_BG, own) : paletteVars(own);
+};
 const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WEEKDAYS[store.parseDate(d).getDay()]})`;
 /** 빠진 날을 어떻게 했는지: '→ 11/13(금) 보강' / '그냥 쉼' / '조정 필요' */
 const adjustText = (a) => (!a ? '정하기 전' : a.type === 'makeup' ? `→ ${md(a.date)} 보강` : '그냥 쉼');
@@ -580,26 +587,22 @@ async function importFile() {
   if (backup) return mergeBackup(backup, file.name);
 
   let { roster, notes, waitlists, wide } = parseRoster(sheets);
-  let groupColor = null; // 묶음 수업(웰빙댄스 초급·중급…)은 한 색
   const groupInfo = {}; // 수업 → { group, level, order }
   if (wide) {
     // '한 사람 한 줄' 양식: 반 이름(초급, 중급…) 앞에 붙일 수업 이름을 한 번 묻는다
     const guess = file.name.replace(/\.[^.]+$/, '').split(/[_\s]/)[0] || '';
     const input = h('input', { class: 'input', value: guess, placeholder: '예: 웰빙댄스', style: 'width:100%;font-size:20px' });
     const classes = Object.keys(roster).concat(Object.keys(waitlists).filter((c) => !(c in roster)));
-    // 이미 같은 묶음이 있으면 그 색, 없으면 아직 안 쓴 색
-    const existingGroup = () => store.programNames().find((n) => state.programs[n].group === input.value.trim());
-    groupColor = existingGroup() ? state.programs[existingGroup()].color : store.freeColor();
+    const sample = h('div', { class: 'level-preview', style: paletteVars(store.GROUP_BG) },
+      classes.map((c, i) => h('span', { class: 'lv', style: `--lv:${store.PALETTE[i % store.PALETTE.length].c};--lv-ink:${store.PALETTE[i % store.PALETTE.length].ink}` }, c)));
     const prefix = await modal('수업 이름 정하기', h('div', { class: 'form' },
       h('p', { class: 'msg' }, `반 ${classes.length}개를 찾았어요: ${classes.join(', ')}`),
       h('label', { class: 'field' }, '수업 이름', input),
-      h('div', { class: 'field' }, '색깔 (모든 반이 같은 색)', swatches(groupColor, (i) => (groupColor = i))),
-      h('p', { class: 'help' }, '반은 이름표 옆에 초급·중급처럼 따로 표시돼요.')),
+      h('div', { class: 'field' }, '반 표시 색 (나중에 반마다 [설정]에서 바꿀 수 있어요)', sample)),
     [{ label: '취소', value: null }, { label: '다음', primary: true, value: () => input.value.trim() }]);
     if (prefix == null) return;
     const rename = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [prefix ? `${prefix} ${k}` : k, v]));
     if (prefix) classes.forEach((c, i) => (groupInfo[`${prefix} ${c}`] = { group: prefix, level: c, order: i }));
-    else groupColor = null;
     roster = rename(roster);
     waitlists = rename(waitlists);
   }
@@ -646,7 +649,8 @@ async function importFile() {
         const fresh = roster[p].filter((x) => !have.has(store.memberId(p, x.name, x.last4))).length;
         const cb = h('input', { type: 'checkbox', checked: true, style: 'width:24px;height:24px' });
         checks[p] = cb;
-        if (!exists) colors[p] = groupColor ?? nextColor();
+        // 묶음 수업의 반은 무지개 순서(빨·주·노·초·파…), 그 밖의 새 수업은 아직 안 쓴 색
+        if (!exists) colors[p] = groupInfo[p] ? groupInfo[p].order % store.PALETTE.length : nextColor();
         const q = exists ? store.quarterOf(p) : null;
         const joinWrap = h('span', {}, joinSelect(p, exists ? q.start : store.thisMonth()));
         if (!exists) quarters[p] = store.thisMonth();
@@ -671,7 +675,7 @@ async function importFile() {
                 } })),
             joinWrap),
           exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `분기(${q.label})가 끝났어요. 새 분기 명단이면 먼저 [설정] → [분기 완료]를 눌러 주세요.`),
-          !exists && groupColor == null && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
+          !exists && !groupInfo[p] && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             h('span', { class: 'help', style: 'margin:0' }, '색깔'),
             swatches(colors[p], (i) => (colors[p] = i))));
       })),
@@ -683,7 +687,7 @@ async function importFile() {
   if (!Object.keys(chosen).length) return;
   for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p], ...groupInfo[p] });
   // 이미 있던 수업도 묶음 정보는 맞춰 둔다
-  for (const p of Object.keys(chosen)) if (groupInfo[p] && !(p in colors)) store.updateProgram(p, { ...groupInfo[p], color: groupColor ?? state.programs[p].color });
+  for (const p of Object.keys(chosen)) if (groupInfo[p] && !(p in colors)) store.updateProgram(p, groupInfo[p]);
   const r = store.applyRoster(chosen, { mode, joined, waitlists });
   toast(`새로 ${r.added}명 추가했어요` + (r.removed ? ` (빠짐 ${r.removed}명)` : ''), { info: true });
   render();
@@ -774,8 +778,9 @@ async function programSettingsDialog(name) {
     const q = store.quarterOf(name);
     const { counts, total } = store.registrationCounts(name);
     body.replaceChildren(
-      h('div', { class: 'field' }, p.group ? `색깔 (${p.group} 모든 반이 함께 바뀜)` : '색깔',
-        swatches(p.color ?? 0, (i) => { for (const n of store.groupMembers(name)) store.updateProgram(n, { color: i }); draw(); })),
+      h('div', { class: 'field' }, p.group ? `${p.level} 표시 색` : '색깔',
+        swatches(p.color ?? 0, (i) => { store.updateProgram(name, { color: i }); draw(); }),
+        p.group && h('div', { style: 'margin-top:6px' }, progLabel(name))),
       h('div', { class: 'field' }, '요일과 시간', scheduleEditor(p, (s) => store.updateProgram(name, { ...s, time: '' }))),
       h('label', { class: 'field' }, '강사',
         h('input', { class: 'input', value: p.teacher || '', placeholder: '강사 이름', onchange: (e) => store.updateProgram(name, { teacher: e.target.value.trim() }) })),
