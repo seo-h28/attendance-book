@@ -157,12 +157,14 @@ button { cursor: pointer; touch-action: manipulation; }
   background: var(--surface);
   border: 2px solid var(--line);
   border-radius: var(--radius);
-  padding: 16px 14px;
+  /* 이름은 칸 한가운데. 오른쪽 위 ✓ 표시와 겹치지 않게 좌우 여백을 넉넉히 */
+  padding: 16px 30px;
   min-height: 96px;
-  text-align: left;
+  text-align: center;
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
   gap: 4px;
 }
 .card .nm { font-size: 30px; font-weight: 800; line-height: 1.15; word-break: keep-all; }
