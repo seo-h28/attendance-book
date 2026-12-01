@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.4';
+const APP_VERSION = '1.6.5';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -128,6 +128,13 @@ function progLabel(name, { plain = false } = {}) {
   return h('span', { class: 'prog-label' + (plain ? ' plain' : '') },
     plain ? p.group : h('span', { class: 'name-tag' }, p.group),
     h('span', { class: 'lv' }, p.level));
+}
+
+/** 달력 칸에 쓰는 짧은 이름: 묶음 수업은 '초)웰빙'처럼 반 첫 글자 + 수업 앞 두 글자 */
+function calName(name) {
+  const p = state.programs[name] || {};
+  if (!p.group || !p.level) return name;
+  return `${[...p.level][0]})${[...p.group].slice(0, 2).join('')}`;
 }
 
 /** 무지개 색 고르기 동그라미. onPick(i) */
@@ -328,7 +335,7 @@ function renderCalendar(today) {
     },
       h('span', { class: 'cal-d' }, d, hol && h('span', { class: 'cal-hol' }, hol)),
       store.daySummary(key).map((s) => h('span', { class: 'cal-pill' + (s.off ? ' off' : ''), style: colorVars(s.name) },
-        h('span', { class: 'nm' }, s.name),
+        h('span', { class: 'nm', title: s.name }, calName(s.name)),
         h('span', { class: 'st' }, s.off ? offShort(s.reason) : s.makeupOf ? '보강' : done ? `${s.present}/${s.total}` : '')))));
   }
 
