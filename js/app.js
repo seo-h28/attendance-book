@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.3';
+const APP_VERSION = '1.6.4';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -192,6 +192,7 @@ const ui = {
   program: null,
   query: '',
   mode: 'cho', // cho | num
+  padOpen: false, // 검색칸을 눌러야 키패드가 나온다 (처음엔 이름만)
   tab: 'roster',
   unlocked: false,
   gridProgram: null,
@@ -388,7 +389,10 @@ function renderCheck(today) {
   const nth = sessionLabel(ui.program, today);
 
   countEl = h('div', { class: 'count' });
-  queryEl = h('div', { class: 'querybar' });
+  queryEl = h('div', {
+    class: 'querybar' + (ui.padOpen ? ' open' : ''), role: 'button', tabindex: '0', 'aria-expanded': String(ui.padOpen),
+    onclick: () => { if (!ui.padOpen) { ui.padOpen = true; render(); } },
+  });
   resultsEl = h('div', { class: 'grid' });
   app.classList.add('fit');
   app.style.cssText = colorVars(ui.program);
@@ -407,12 +411,12 @@ function renderCheck(today) {
       : `오늘은 ${offWhy}(공휴일)이라 휴강으로 표시됩니다. 수업을 했다면 그대로 출석을 받으면 됩니다.`),
     makeupOf && h('div', { class: 'banner info' }, `오늘은 ${md(makeupOf)} 수업의 보강일입니다.`),
     !isOff && notToday && h('div', { class: 'banner' }, `이 수업은 ${daysText(p.days)}요일 수업입니다. 오늘 출석이 맞는지 확인해 주세요.`),
-    h('main', { class: 'check' },
+    h('main', { class: 'check' + (ui.padOpen ? '' : ' no-pad') },
       h('section', { class: 'results' },
         queryEl,
         resultsEl,
         h('button', { class: 'btn add-extra', onclick: addExtra }, '+ 명단에 없는 분 출석')),
-      renderPad()));
+      ui.padOpen && renderPad()));
   updateResults(today, members);
   guardTaps();
   keepScreenOn();
@@ -426,11 +430,12 @@ function renderPad() {
     ? KEYPAD.map((k) => h('button', { class: 'key', onclick: () => type(k) }, k))
     : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((k) => h('button', { class: 'key', onclick: () => ui.query.length < 4 && type(k) }, k));
   return h('aside', { class: 'pad' },
-    h('div', { class: 'modes' }, modeBtn('cho', '이름 초성'), modeBtn('num', '전화 뒷자리')),
+    h('div', { class: 'modes' }, modeBtn('cho', '이름 초성'), modeBtn('num', '전화 뒷자리'),
+      h('button', { class: 'close', 'aria-label': '키패드 닫기', onclick: () => { ui.padOpen = false; ui.query = ''; render(); } }, '닫기')),
     h('div', { class: 'keys' + (ui.mode === 'num' ? ' num' : '') },
       keys,
-      h('button', { class: 'key fn', onclick: () => { ui.query = [...ui.query].slice(0, -1).join(''); updateResults(); } }, '⌫ 한 칸'),
-      h('button', { class: 'key fn', onclick: () => { ui.query = ''; updateResults(); } }, '처음부터')));
+      h('button', { class: 'key fn icon', 'aria-label': '한 칸 지우기', onclick: () => { ui.query = [...ui.query].slice(0, -1).join(''); updateResults(); } }, '⌫'),
+      h('button', { class: 'key fn', onclick: () => { ui.query = ''; updateResults(); } }, '초기화')));
 }
 
 function updateResults(today = dateKey(), members = store.membersOf(ui.program)) {
@@ -443,9 +448,10 @@ function updateResults(today = dateKey(), members = store.membersOf(ui.program))
 
   countEl.replaceChildren(h('b', {}, present), ` / ${members.length}명 출석`);
   queryEl.replaceChildren(
-    q ? h('div', { class: 'q' }, q) : h('div', { class: 'q placeholder' }, ui.mode === 'cho' ? '초성을 누르세요 (김미자 → ㄱㅁㅈ)' : '전화번호 뒤 4자리를 누르세요'),
+    q ? h('div', { class: 'q' }, q) : h('div', { class: 'q placeholder' },
+      !ui.padOpen ? '🔍 여기를 눌러 이름 찾기' : ui.mode === 'cho' ? '초성을 누르세요 (김미자 → ㄱㅁㅈ)' : '전화번호 뒤 4자리를 누르세요'),
     q && h('div', { class: 'hits' }, `${hits.length}명`),
-    q && h('button', { class: 'btn small', onclick: () => { ui.query = ''; updateResults(); } }, '✕'));
+    q && h('button', { class: 'btn small', 'aria-label': '검색어 지우기', onclick: (e) => { e.stopPropagation(); ui.query = ''; updateResults(); } }, '✕'));
 
   if (!members.length) {
     resultsEl.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, '이 수업의 명단이 비어 있습니다.'));

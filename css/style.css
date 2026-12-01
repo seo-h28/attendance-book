@@ -213,6 +213,13 @@ button { cursor: pointer; touch-action: manipulation; }
 }
 .key:active { background: var(--done); }
 .key.fn { font-size: 18px; background: #ece9e2; word-break: keep-all; }
+.key.fn.icon { font-size: 30px; }
+/* 키패드를 닫으면 이름 목록만 화면 가득 */
+.check.no-pad { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.querybar { cursor: pointer; }
+.querybar.open { cursor: default; }
+.modes { grid-template-columns: 1fr 1fr auto; }
+.modes .close { padding: 0 14px; background: var(--surface); }
 
 /* ---------- 프로그램 선택 ---------- */
 .picker { padding: 32px 20px; max-width: 960px; width: 100%; margin: 0 auto; }
