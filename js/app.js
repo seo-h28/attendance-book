@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.5';
+const APP_VERSION = '1.6.6';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -138,13 +138,17 @@ function calName(name) {
 }
 
 /** 무지개 색 고르기 동그라미. onPick(i) */
-function swatches(selected, onPick) {
+function swatches(selected, onPick, used = new Map()) {
   const wrap = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': '수업 색깔' });
-  const draw = (sel) => wrap.replaceChildren(...store.PALETTE.map((c, i) => h('button', {
-    type: 'button', class: 'swatch', style: `--sw:${c.c};--sw-ink:${c.ink}`, title: c.name, 'aria-label': `${c.name}색`,
-    role: 'radio', 'aria-checked': String(sel === i),
-    onclick: () => { draw(i); onPick(i); },
-  })));
+  const draw = (sel) => wrap.replaceChildren(...store.PALETTE.map((c, i) => {
+    const owner = i !== sel ? used.get(i) : null; // 다른 수업이 쓰는 색은 고를 수 없다
+    return h('button', {
+      type: 'button', class: 'swatch' + (owner ? ' taken' : ''), style: `--sw:${c.c};--sw-ink:${c.ink}`,
+      title: owner ? `${c.name} · ${owner} 사용 중` : c.name, 'aria-label': owner ? `${c.name}색, ${owner} 사용 중` : `${c.name}색`,
+      role: 'radio', 'aria-checked': String(sel === i), disabled: !!owner,
+      onclick: () => { draw(i); onPick(i); },
+    });
+  }));
   draw(selected);
   return wrap;
 }
@@ -606,8 +610,15 @@ async function importFile() {
     const guess = file.name.replace(/\.[^.]+$/, '').split(/[_\s]/)[0] || '';
     const input = h('input', { class: 'input', value: guess, placeholder: '예: 웰빙댄스', style: 'width:100%;font-size:20px' });
     const classes = Object.keys(roster).concat(Object.keys(waitlists).filter((c) => !(c in roster)));
+    // 반마다 다른 수업이 안 쓰는 색을 무지개 순서로 (아래 nextColor 와 같은 순서)
+    const previewUsed = new Set(store.programNames().map((n) => state.programs[n].color));
     const sample = h('div', { class: 'level-preview', style: paletteVars(store.GROUP_BG) },
-      classes.map((c, i) => h('span', { class: 'lv', style: `--lv:${store.PALETTE[i % store.PALETTE.length].c};--lv-ink:${store.PALETTE[i % store.PALETTE.length].ink}` }, c)));
+      classes.map((c) => {
+        const i = store.PALETTE.findIndex((_, k) => !previewUsed.has(k));
+        previewUsed.add(i);
+        const col = store.PALETTE[i >= 0 ? i : 0];
+        return h('span', { class: 'lv', style: `--lv:${col.c};--lv-ink:${col.ink}` }, c);
+      }));
     const prefix = await modal('수업 이름 정하기', h('div', { class: 'form' },
       h('p', { class: 'msg' }, `반 ${classes.length}개를 찾았어요: ${classes.join(', ')}`),
       h('label', { class: 'field' }, '수업 이름', input),
@@ -663,7 +674,7 @@ async function importFile() {
         const cb = h('input', { type: 'checkbox', checked: true, style: 'width:24px;height:24px' });
         checks[p] = cb;
         // 묶음 수업의 반은 무지개 순서(빨·주·노·초·파…), 그 밖의 새 수업은 아직 안 쓴 색
-        if (!exists) colors[p] = groupInfo[p] ? groupInfo[p].order % store.PALETTE.length : nextColor();
+        if (!exists) colors[p] = nextColor(); // 다른 수업과 겹치지 않는 색 (웰빙댄스 반도 각각)
         const q = exists ? store.quarterOf(p) : null;
         const joinWrap = h('span', {}, joinSelect(p, exists ? q.start : store.thisMonth()));
         if (!exists) quarters[p] = store.thisMonth();
@@ -690,7 +701,7 @@ async function importFile() {
           exists && q.over && h('p', { class: 'notes', style: 'margin:6px 0 0 36px' }, `분기(${q.label})가 끝났어요. 새 분기 명단이면 먼저 [설정] → [분기 완료]를 눌러 주세요.`),
           !exists && !groupInfo[p] && h('div', { class: 'row', style: 'margin:4px 0 0 36px' },
             h('span', { class: 'help', style: 'margin:0' }, '색깔'),
-            swatches(colors[p], (i) => (colors[p] = i))));
+            swatches(colors[p], (i) => { used.delete(colors[p]); colors[p] = i; used.add(i); }, store.usedColors())));
       })),
     notes.length > 0 && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
     h('p', { class: 'help' }, wide ? '이름, 전화 뒷 4자리, 성별·구분·납부만 저장합니다.' : '이름과 전화 뒷 4자리만 저장합니다.'));
@@ -792,7 +803,7 @@ async function programSettingsDialog(name) {
     const { counts, total } = store.registrationCounts(name);
     body.replaceChildren(
       h('div', { class: 'field' }, p.group ? `${p.level} 표시 색` : '색깔',
-        swatches(p.color ?? 0, (i) => { store.updateProgram(name, { color: i }); draw(); }),
+        swatches(p.color ?? 0, (i) => { store.updateProgram(name, { color: i }); draw(); }, store.usedColors(name)),
         p.group && h('div', { style: 'margin-top:6px' }, progLabel(name))),
       h('div', { class: 'field' }, '요일과 시간', scheduleEditor(p, (s) => store.updateProgram(name, { ...s, time: '' }))),
       h('label', { class: 'field' }, '강사',
@@ -877,7 +888,7 @@ async function addProgramDialog() {
   drawPreview();
   const body = h('div', { class: 'form' },
     h('label', { class: 'field' }, '수업 이름', nameInput),
-    h('div', { class: 'field' }, '수업 색깔', swatches(color, (i) => { color = i; drawPreview(); }), preview),
+    h('div', { class: 'field' }, '수업 색깔', swatches(color, (i) => { color = i; drawPreview(); }, store.usedColors()), preview),
     h('div', { class: 'field' }, '수업 요일과 시간', scheduleEditor(schedule, (s) => (schedule = s))),
     h('label', { class: 'field' }, '강사', teacherInput),
     h('p', { class: 'help' }, '명단은 추가한 뒤 [명단]에서 넣거나 엑셀로 불러오세요.'),

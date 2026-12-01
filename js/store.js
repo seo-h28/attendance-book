@@ -26,14 +26,8 @@ export function load() {
   for (const n of programNames()) if (state.programs[n].color == null) state.programs[n].color = freeColor(n);
   // 분기 기능 이전에 만든 수업은 이번 달을 분기 시작으로 본다 (담당자가 바꿀 수 있음)
   for (const n of programNames()) if (!state.programs[n].quarter) state.programs[n].quarter = thisMonth();
-  // 예전에 묶음 수업을 모두 한 색으로 넣었다면, 반마다 무지개 순서로 다시 나눠 준다
-  const groups = {};
-  for (const n of programNames()) if (state.programs[n].group) (groups[state.programs[n].group] ||= []).push(n);
-  for (const names of Object.values(groups)) {
-    if (names.length > 1 && names.every((n) => state.programs[n].color === state.programs[names[0]].color)) {
-      names.forEach((n) => (state.programs[n].color = (state.programs[n].order ?? 0) % PALETTE.length));
-    }
-  }
+  // 모든 수업(웰빙댄스 반 포함)이 서로 다른 색이 되도록 정리
+  fixDuplicateColors();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   return state;
 }
@@ -144,16 +138,47 @@ export const PALETTE = [
   { name: '청록', c: '#00838f', ink: '#ffffff' },
   { name: '갈색', c: '#6d4c41', ink: '#ffffff' },
   { name: '회색', c: '#546e7a', ink: '#ffffff' },
+  // 수업이 많아도 겹치지 않게 더한 색 (앞 번호는 그대로 두어 예전 데이터 색이 바뀌지 않게)
+  { name: '연두', c: '#7cb342', ink: '#1f2421' },
+  { name: '하늘', c: '#29b6f6', ink: '#1f2421' },
+  { name: '연보라', c: '#9575cd', ink: '#1f2421' },
+  { name: '살구', c: '#ff8a65', ink: '#1f2421' },
+  { name: '민트', c: '#26a69a', ink: '#1f2421' },
+  { name: '라임', c: '#c0ca33', ink: '#1f2421' },
+  { name: '검정', c: '#263238', ink: '#ffffff' },
+  { name: '연분홍', c: '#f48fb1', ink: '#1f2421' },
 ];
 
 // 묶음 수업(웰빙댄스 초급·중급…)의 바탕색. 반마다의 색(color)은 [초급] 같은 반 표시에 쓴다.
 export const GROUP_BG = { name: '베이지', c: '#f1e6d2', ink: '#3b3024' };
 
-/** 다른 수업이 아직 안 쓰는 색 중 첫 번째 */
-export function freeColor(except) {
-  const used = new Set(programNames().filter((n) => n !== except).map((n) => state.programs[n].color));
-  const i = PALETTE.findIndex((_, k) => !used.has(k));
+/** 다른 수업들이 쓰는 색: Map(색 번호 → 수업 이름) */
+export function usedColors(except) {
+  const used = new Map();
+  for (const n of programNames()) if (n !== except) used.set(state.programs[n].color, n);
+  return used;
+}
+
+/** 다른 수업이 아직 안 쓰는 색 중 첫 번째 (무지개 순서). extra: 함께 피할 색 */
+export function freeColor(except, extra = new Set()) {
+  const used = usedColors(except);
+  const i = PALETTE.findIndex((_, k) => !used.has(k) && !extra.has(k));
   return i >= 0 ? i : programNames().length % PALETTE.length;
+}
+
+/** 색이 겹치는 수업이 있으면 뒤의 것을 안 쓰는 색으로 바꾼다 (반이 하나인 수업이 먼저 자기 색을 가짐) */
+function fixDuplicateColors() {
+  const names = programNames();
+  const ordered = [...names.filter((n) => !state.programs[n].group), ...names.filter((n) => state.programs[n].group)];
+  const taken = new Set();
+  for (const n of ordered) {
+    const p = state.programs[n];
+    if (p.color == null || taken.has(p.color)) {
+      const free = PALETTE.findIndex((_, k) => !taken.has(k));
+      if (free >= 0) p.color = free;
+    }
+    taken.add(p.color);
+  }
 }
 
 export function colorOf(name) {
