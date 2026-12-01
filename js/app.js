@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.10';
+const APP_VERSION = '1.6.11';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1228,11 +1228,13 @@ function tabGrid(panel) {
     return;
   }
   const footCells = {}; // 날짜별 '출석 인원' 칸 (고칠 때 그 칸만 바꿈)
-  const table = h('table', { class: 'sheet' },
+  const today = dateKey();
+  const dayClass = (d) => [off.has(d) && 'off', d === today && 'today'].filter(Boolean).join(' ');
+  const table = h('table', { class: 'sheet att-table' },
     h('thead', {}, h('tr', {},
       h('th', { class: 'name' }, `이름 (${members.length})`),
-      dates.map((d) => h('th', { class: off.has(d) ? 'off' : '', title: why[d] || '' }, `${Number(d.slice(8))}`, h('br'), off.has(d) ? offShort(why[d]) : store.makeupFor(program, d) ? '보강' : WEEKDAYS[store.parseDate(d).getDay()])),
-      h('th', {}, '계', h('br'), `/${heldCount}`))),
+      dates.map((d) => h('th', { class: dayClass(d), title: why[d] || '' }, `${Number(d.slice(8))}`, h('br'), off.has(d) ? offShort(why[d]) : store.makeupFor(program, d) ? '보강' : d === today ? '오늘' : WEEKDAYS[store.parseDate(d).getDay()])),
+      h('th', { class: 'sum' }, '계', h('br'), `/${heldCount}`))),
     h('tbody', {}, members.map((m) => {
       const totalCell = h('td', {});
       const showTotal = () => (totalCell.textContent = dates.filter((d) => store.getRecord(d, m.id)).length);
@@ -1260,18 +1262,35 @@ function tabGrid(panel) {
           showTotal();
           footCells[d].textContent = store.countPresent(d, members);
         });
-        return h('td', { class: off.has(d) ? 'off' : '' }, btn);
+        return h('td', { class: dayClass(d) }, btn);
       });
-      return h('tr', {},
-        h('td', { class: 'name' + (m.active ? '' : ' inactive') }, m.name, dup.has(m.name) && m.last4 ? ` (${m.last4})` : '', m.extra ? ' *' : ''),
+      totalCell.className = 'sum';
+      return h('tr', { 'data-name': m.name },
+        h('td', { class: 'name' + (m.active ? '' : ' inactive') }, m.name, dup.has(m.name) && m.last4 ? h('small', {}, ` ${m.last4}`) : '', m.extra ? ' *' : ''),
         cells,
         totalCell);
     })),
     h('tfoot', {}, h('tr', {},
       h('td', { class: 'name' }, '출석 인원'),
-      dates.map((d) => (footCells[d] = h('td', {}, store.countPresent(d, members)))),
+      dates.map((d) => (footCells[d] = h('td', { class: dayClass(d) }, store.countPresent(d, members)))),
       h('td', {}, ''))));
-  panel.append(h('div', { class: 'sheet-wrap' }, table));
+  // 이름 찾기 (초성도 됨): 표를 다시 그리지 않고 줄만 숨긴다
+  const found = h('span', { class: 'help', style: 'margin:0' });
+  const search = h('input', { class: 'input', type: 'search', placeholder: '🔍 이름 찾기 (초성도 돼요: ㄱㅁㅈ)', style: 'flex:1;min-width:200px' });
+  const empty = h('p', { class: 'help', style: 'display:none;padding:12px' }, '찾는 이름이 없어요.');
+  search.addEventListener('input', () => {
+    const q = search.value.trim();
+    let n = 0;
+    for (const tr of table.tBodies[0].rows) {
+      const show = !q || matchName(tr.dataset.name, q);
+      tr.style.display = show ? '' : 'none';
+      if (show) n++;
+    }
+    found.textContent = q ? `${n}명` : '';
+    empty.style.display = n ? 'none' : '';
+  });
+  panel.append(h('div', { class: 'row', style: 'margin:0' }, search, found));
+  panel.append(h('div', { class: 'sheet-wrap att-wrap' }, table, empty));
 }
 
 function tabExport(panel) {

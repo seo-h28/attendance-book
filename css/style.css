@@ -620,3 +620,21 @@ table.sess-table td.warn { color: var(--warn); font-weight: 700; }
 .modal.compact { width: min(420px, 100%); text-align: center; }
 .modal.compact .actions { justify-content: center; margin-top: 18px; }
 .modal.compact .actions .btn { min-width: 88px; min-height: 46px; font-size: 17px; padding: 8px 16px; }
+
+/* ---------- 출석 현황 출석표 ---------- */
+.att-wrap { max-height: 70vh; }
+table.att-table { width: 100%; table-layout: fixed; font-size: 17px; }
+table.att-table th.name, table.att-table td.name { width: 150px; }
+table.att-table th.sum, table.att-table td.sum { width: 64px; font-weight: 800; }
+table.att-table th, table.att-table td { height: 46px; }
+table.att-table th { font-size: 15px; line-height: 1.25; }
+table.att-table tbody tr:nth-child(even) td { background: #faf9f6; }
+table.att-table tbody tr:nth-child(even) td.off, table.att-table tbody tr td.off { background: #ececec; }
+table.att-table tbody tr:hover td { background: #fff6d6; }
+table.att-table td.name small { color: var(--muted); font-size: 14px; }
+table.att-table th.today { background: #fff1b8; color: #7a5300; }
+table.att-table td.today { background: #fffbe6 !important; }
+table.att-table td button { font-size: 24px; color: #1565c0; height: 46px; }
+table.att-table td button:hover { background: rgba(21, 101, 192, 0.08); }
+table.att-table tfoot td { position: sticky; bottom: 0; z-index: 1; background: #eef3ef; border-top: 2px solid #c9d6cc; }
+table.att-table tfoot td.name { z-index: 3; }
