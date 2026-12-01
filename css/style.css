@@ -616,3 +616,7 @@ table.sess-table td.warn { color: var(--warn); font-weight: 700; }
 /* 출석 고치기 확인창: 출석 = 굵은 파랑, 결석 = 굵은 빨강 */
 .st-in { color: #1565c0; font-weight: 800; }
 .st-out { color: #c62828; font-weight: 800; }
+/* 짧은 확인창: 글자 아래 가운데에 작은 버튼 */
+.modal.compact { width: min(420px, 100%); text-align: center; }
+.modal.compact .actions { justify-content: center; margin-top: 18px; }
+.modal.compact .actions .btn { min-width: 88px; min-height: 46px; font-size: 17px; padding: 8px 16px; }

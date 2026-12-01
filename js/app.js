@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.9';
+const APP_VERSION = '1.6.10';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -41,12 +41,12 @@ function hideToast() {
 // 버튼 value 함수가 이 값을 돌려주면 창을 닫지 않는다 (입력 확인용)
 const KEEP_OPEN = Symbol('keep');
 
-function modal(title, body, buttons = [{ label: '확인', value: true, primary: true }], { wide = false } = {}) {
+function modal(title, body, buttons = [{ label: '확인', value: true, primary: true }], { wide = false, compact = false } = {}) {
   return new Promise((resolve) => {
     const root = document.getElementById('modal-root');
     const close = (v) => { overlay.remove(); resolve(v); };
     const overlay = h('div', { class: 'overlay', onclick: (e) => e.target === overlay && close(null) },
-      h('div', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'modal' + (wide ? ' wide' : '') + (compact ? ' compact' : ''), role: 'dialog', 'aria-modal': 'true' },
         title && h('h2', {}, title),
         typeof body === 'string' ? h('div', { class: 'msg' }, body) : body,
         h('div', { class: 'actions' },
@@ -1253,7 +1253,7 @@ function tabGrid(panel) {
           const word = (present) => h('b', { class: present ? 'st-in' : 'st-out' }, present ? '출석' : '결석');
           const ok = await modal('출석 고치기',
             h('div', { class: 'msg' }, h('b', {}, label), ` 님 ${md(d)}`, h('br'), word(on), '에서 ', word(!on), '으로 바꿀까요?'),
-            [{ label: '취소', value: false }, { label: '확인', value: true, primary: true }]);
+            [{ label: '취소', value: false }, { label: '확인', value: true, primary: true }], { compact: true });
           if (!ok) return;
           store.setAttendance(d, m.id, !on);
           show();
