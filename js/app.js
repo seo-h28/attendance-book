@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.7.3';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1187,14 +1187,23 @@ async function offDaysDialog(name) {
 function waitlistBlock(program) {
   const list = state.programs[program]?.waitlist || [];
   if (!list.length) return null;
-  return h('div', { class: 'box-soft' },
-    h('b', {}, `대기자 ${list.length}명`), h('span', { class: 'help' }, ' (명단 엑셀을 다시 불러오면 바뀌어요)'),
-    ['남', '여', ''].map((g) => {
-      const part = list.filter((w) => (w.gender || '') === g);
-      if (!part.length) return null;
-      return h('p', { style: 'margin:6px 0 0;line-height:1.7' }, h('b', {}, g ? `${g}: ` : ''),
-        part.map((w) => `대기${w.order === 999 ? '' : w.order} ${w.name}`).join(', '));
-    }));
+  // 위 명단과 같은 엑셀 모양 (읽기 전용: 명단 엑셀을 다시 불러오면 바뀜)
+  return h('div', { style: 'margin-top:16px' },
+    h('div', { class: 'row', style: 'margin:0 0 6px' },
+      h('b', { style: 'font-size:18px' }, `대기자 ${list.length}명`),
+      h('span', { class: 'help', style: 'margin:0' }, '명단 엑셀을 다시 불러오면 바뀌어요')),
+    h('div', { class: 'xl-wrap', style: 'max-height:32vh' },
+      h('table', { class: 'xl no-letters' },
+        h('thead', {}, h('tr', {},
+          h('th', { class: 'rn' }, ''),
+          ['순번', '이름', '전화번호 뒷자리', '프로그램명', '비고'].map((t) => h('th', { class: 'hd' }, t)))),
+        h('tbody', {}, list.map((w, i) => h('tr', {},
+          h('th', { class: 'rn' }, i + 1),
+          h('td', {}, w.order === 999 ? '' : `대기${w.order}`),
+          h('td', {}, w.name),
+          h('td', {}, w.last4),
+          h('td', { class: 'ro' }, program),
+          h('td', { class: 'ro' }, [w.gender, w.kind].filter(Boolean).join(' · '))))))));
 }
 
 /** 명단을 엑셀 화면처럼 보여 주고, 칸을 눌러 바로 고친다 */

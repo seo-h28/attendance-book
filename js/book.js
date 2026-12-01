@@ -240,18 +240,33 @@ export function rosterTemplate() {
 export function rosterSheet(program) {
   const members = membersOf(program);
   const dup = duplicateNames(members);
+  const waits = state.programs[program]?.waitlist || [];
+  const head = (cells) => cells.map((v) => ({ v, s: S.header }));
   return writeXlsx([
     {
       name: program,
       rows: [
-        ['번호', '이름', '전화번호 뒷자리', '프로그램명', '비고'].map((v) => ({ v, s: S.header })),
+        head(['번호', '이름', '전화번호 뒷자리', '프로그램명', '비고']),
         ...members.map((m, i) => [
           { v: i + 1, s: S.center },
           { v: m.name, s: S.left },
           { v: m.last4, s: S.center },
           { v: program, s: S.left },
-          { v: [m.extra && '명단 외 추가', dup.has(m.name) && '동명이인'].filter(Boolean).join(', '), s: S.left },
+          { v: [m.gender, m.kind, m.paid === '미납' && '미납', m.extra && '명단 외 추가', dup.has(m.name) && '동명이인'].filter(Boolean).join(' · '), s: S.left },
         ]),
+        // 같은 파일 아래쪽에 대기자 명단
+        ...(waits.length ? [
+          [],
+          [{ v: `대기자 ${waits.length}명`, s: S.title }],
+          head(['순번', '이름', '전화번호 뒷자리', '프로그램명', '비고']),
+          ...waits.map((w) => [
+            { v: w.order === 999 ? '' : `대기${w.order}`, s: S.center },
+            { v: w.name, s: S.left },
+            { v: w.last4, s: S.center },
+            { v: program, s: S.left },
+            { v: [w.gender, w.kind].filter(Boolean).join(' · '), s: S.left },
+          ]),
+        ] : []),
       ],
       cols: [6, 14, 16, 18, 18],
       freeze: [0, 1],

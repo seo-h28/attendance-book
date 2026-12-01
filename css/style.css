@@ -665,3 +665,6 @@ table.wait-table td.lvcell { text-align: center; vertical-align: middle; }
 .wait-item { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px 3px 4px; font-size: 16px; }
 .wait-item b { display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 50%; background: var(--lv); color: var(--lv-ink); font-size: 13px; }
 .wait-item small { color: var(--primary); font-weight: 700; font-size: 12px; }
+
+/* 열 글자(A,B,C) 줄이 없는 엑셀 모양 표: 제목 줄을 맨 위에 고정 */
+table.xl.no-letters thead th { position: sticky; top: 0; z-index: 2; }
