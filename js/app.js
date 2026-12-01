@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.11';
+const APP_VERSION = '1.7.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -212,6 +212,7 @@ const ui = {
   bookMonth: dateKey().slice(0, 7),
   bookMonths: 0, // 0 = 수업별 이번 분기
   countMonth: dateKey().slice(0, 7),
+  groupMonths: 0, // 묶음 출석부 저장 기간: 0 = 이번 분기, 1 = 이번 달
 };
 
 const app = document.getElementById('app');
@@ -575,8 +576,15 @@ const TABS = [
   ['settings', '설정'],
 ];
 
+/** 묶음 수업 이름들 (예: ['웰빙댄스']) */
+const groupNames = () => [...new Set(store.programNames().map((n) => state.programs[n].group).filter(Boolean))];
+
 function renderAdmin() {
   const panel = h('div', { class: 'panel' });
+  const groups = groupNames();
+  if (ui.tab.startsWith('group:') && !groups.includes(ui.tab.slice(6))) ui.tab = 'roster';
+  // 수업 관리 다음에 묶음 수업 탭 (웰빙댄스 등)
+  const tabs = [TABS[0], ...groups.map((g) => [`group:${g}`, g]), ...TABS.slice(1)];
   mount(
     h('header', { class: 'top' },
       h('div', { class: 'prog-btn' }, '관리'),
@@ -585,8 +593,9 @@ function renderAdmin() {
       h('button', { class: 'btn primary', onclick: closeAdmin }, '← 출석 체크')),
     h('div', { class: 'admin' },
       h('nav', { class: 'tabs', role: 'tablist' },
-        TABS.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === id), onclick: () => { ui.tab = id; render(); } }, label))),
+        tabs.map(([id, label]) => h('button', { role: 'tab', class: id.startsWith('group:') ? 'group-tab' : '', 'aria-selected': String(ui.tab === id), onclick: () => { ui.tab = id; render(); } }, label))),
       panel));
+  if (ui.tab.startsWith('group:')) return tabGroup(panel, ui.tab.slice(6));
   ({ roster: tabRoster, grid: tabGrid, export: tabExport, settings: tabSettings })[ui.tab](panel);
 }
 
@@ -752,7 +761,82 @@ function tabRoster(panel) {
           h('span', { class: 'dot' }), `${n} ${md(d)}`)))));
   }
 
-  panel.append(h('div', { class: 'card-grid' }, names.map(programCard)));
+  panel.append(h('div', { class: 'card-grid' },
+    groupNames().map(groupCard),
+    names.filter((n) => !state.programs[n].group).map(programCard)));
+}
+
+/** 묶음 수업(웰빙댄스) 카드 하나: 누르면 그 묶음 관리 탭으로 */
+function groupCard(group) {
+  const names = store.programNames().filter((n) => state.programs[n].group === group);
+  const all = names.flatMap((n) => store.membersOf(n));
+  const people = new Set(all.map((m) => `${m.name}|${m.last4}`)).size;
+  const pending = names.reduce((a, n) => a + store.pendingAdjust(n).length, 0);
+  return h('div', { class: 'prog-card group-card', style: paletteVars(store.GROUP_BG, store.colorOf(names[0])) },
+    h('div', { class: 'pc-head' },
+      h('b', { class: 'name-tag' }, group),
+      h('span', { class: 'pc-count' }, h('b', {}, people), '명')),
+    h('div', { class: 'chips' }, names.map((n) => h('span', { style: colorVars(n) }, progLabel(n, { plain: true }).lastChild))),
+    h('p', { class: 'help', style: 'margin:0' }, `반 ${names.length}개 · 반별 합계 ${all.length}명 (여러 반 듣는 분 포함)`),
+    pending > 0 && h('p', { class: 'warn-text', style: 'margin:0' }, `⚠ 보강 여부 정할 날 ${pending}건`),
+    h('div', { class: 'pc-actions', style: 'grid-template-columns:1fr' },
+      h('button', { class: 'btn primary', onclick: () => { ui.tab = `group:${group}`; render(); } }, `${group} 관리 →`)));
+}
+
+/** 묶음 수업 관리 탭: 반별 한눈에 보기, 출석부 엑셀 한 번에 */
+function tabGroup(panel, group) {
+  const names = store.programNames().filter((n) => state.programs[n].group === group);
+  const all = names.flatMap((n) => store.membersOf(n));
+  const people = new Set(all.map((m) => `${m.name}|${m.last4}`)).size;
+  const month = store.thisMonth();
+  const save = () => {
+    const quarterMode = ui.groupMonths === 0;
+    const blob = quarterMode ? buildBook(names, 'quarter') : buildBook(names, month, 1);
+    const now = new Date();
+    const stamp = `${dateKey(now).replace(/-/g, '')}-${store.timeStr(now).replace(':', '')}`;
+    const period = quarterMode ? '이번분기' : `${month.slice(0, 4)}년${Number(month.slice(5))}월`;
+    download(blob, `${store.isDemo ? '체험_' : ''}출석부_${group}_${period}_${stamp}.xlsx`);
+    store.markExported();
+    toast(`${group} 출석부(반 ${names.length}개)를 저장했습니다`, { info: true });
+  };
+  const rows = names.map((n) => {
+    const p = state.programs[n];
+    const ms = store.membersOf(n);
+    const s = p.days?.length ? sessions(n, month, 1) : null;
+    const pending = store.pendingAdjust(n).length;
+    const waits = p.waitlist || [];
+    return h('tr', { style: colorVars(n) },
+      h('td', { class: 'lvcell' }, h('span', { class: 'lv' }, p.level)),
+      h('td', { class: 'left' }, store.scheduleText(p) || h('span', { class: 'warn-text' }, '요일 미정')),
+      h('td', {}, p.teacher || h('span', { class: 'muted' }, '미정')),
+      h('td', {}, ms.filter((m) => m.gender === '남').length),
+      h('td', {}, ms.filter((m) => m.gender === '여').length),
+      h('td', {}, waits.length ? `${waits.filter((w) => w.gender === '남').length} / ${waits.filter((w) => w.gender === '여').length}` : ''),
+      h('td', { class: ms.some((m) => m.paid === '미납') ? 'warn-text' : '' }, ms.filter((m) => m.paid === '미납').length || ''),
+      h('td', {}, s ? `${s.held.length}회` : '', pending ? h('span', { class: 'warn-text' }, ` ⚠${pending}`) : ''),
+      h('td', { class: 'acts' },
+        h('button', { class: 'btn small', onclick: () => memberDialog(n) }, '명단'),
+        h('button', { class: 'btn small', onclick: () => offAdjustDialog(n) }, '휴강·보강'),
+        h('button', { class: 'btn small', onclick: () => programSettingsDialog(n) }, '설정')));
+  });
+  panel.append(
+    h('div', { class: 'group-head', style: paletteVars(store.GROUP_BG) },
+      h('h2', {}, group),
+      h('span', {}, `반 ${names.length}개 · 수강생 ${people}명 · 반별 합계 ${all.length}명`)),
+    h('div', { class: 'box' },
+      h('h3', {}, `출석부 엑셀 한 번에 저장`),
+      h('p', {}, `${names.map((n) => state.programs[n].level).join(' · ')} — 반마다 시트 하나씩, 파일 하나로 저장돼요.`),
+      h('div', { class: 'row' },
+        h('select', { class: 'input', onchange: (e) => (ui.groupMonths = Number(e.target.value)) },
+          h('option', { value: '0', selected: ui.groupMonths === 0 }, '이번 분기'),
+          h('option', { value: '1', selected: ui.groupMonths === 1 }, `이번 달 (${Number(month.slice(5))}월)`)),
+        h('button', { class: 'btn primary', onclick: save }, `${group} 출석부 저장 (반 ${names.length}개)`),
+        h('button', { class: 'btn', onclick: importFile }, '명단 엑셀 다시 불러오기'))),
+    h('div', { class: 'sheet-wrap', style: 'max-height:none' },
+      h('table', { class: 'sheet group-table' },
+        h('thead', {}, h('tr', {}, ['반', '요일·시간', '강사', '남', '여', '대기 남/여', '미납', `${Number(month.slice(5))}월 수업`, ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, rows))),
+    h('p', { class: 'help' }, '반마다 [명단]·[휴강·보강]·[설정]은 이 표에서 바로 열 수 있어요. 반 표시 색은 [설정]에서 바꿔요.'));
 }
 
 /** 수업 한 개 요약 카드: 꼭 필요한 정보만, 자세한 건 버튼으로 */
@@ -1304,6 +1388,7 @@ function tabExport(panel) {
         h('label', { class: 'field' }, '수업',
           h('select', { onchange: (e) => (ui.bookProgram = e.target.value) },
             h('option', { value: '' }, '전체 수업'),
+            groupNames().map((g) => h('option', { value: `group:${g}`, selected: ui.bookProgram === `group:${g}` }, `${g} (모든 반)`)),
             names.map((n) => h('option', { value: n, selected: n === ui.bookProgram }, n)))),
         h('label', { class: 'field' }, '기간',
           h('select', { onchange: (e) => { ui.bookMonths = Number(e.target.value); render(); } },
@@ -1327,7 +1412,9 @@ function tabExport(panel) {
 
 function saveBook() {
   const names = store.programNames();
-  const programs = ui.bookProgram && names.includes(ui.bookProgram) ? [ui.bookProgram] : names;
+  const programs = ui.bookProgram.startsWith('group:')
+    ? names.filter((n) => state.programs[n].group === ui.bookProgram.slice(6))
+    : ui.bookProgram && names.includes(ui.bookProgram) ? [ui.bookProgram] : names;
   const quarterMode = ui.bookMonths === 0;
   const blob = quarterMode ? buildBook(programs, 'quarter') : buildBook(programs, ui.bookMonth, ui.bookMonths);
   const [y, m] = (quarterMode && programs.length === 1 ? store.quarterOf(programs[0]).start : ui.bookMonth).split('-');
@@ -1337,7 +1424,7 @@ function saveBook() {
   const now = new Date();
   const stamp = `${dateKey(now).replace(/-/g, '')}-${store.timeStr(now).replace(':', '')}`;
   const who = state.device ? `_${state.device.replace(/[\\/:*?"<>|\s]/g, '')}` : '';
-  download(blob, `${store.isDemo ? '체험_' : ''}출석부_${ui.bookProgram || '전체'}_${period}${who}_${stamp}.xlsx`);
+  download(blob, `${store.isDemo ? '체험_' : ''}출석부_${ui.bookProgram.replace('group:', '') || '전체'}_${period}${who}_${stamp}.xlsx`);
   store.markExported();
   toast('출석부를 저장했습니다 (다운로드 폴더)', { info: true });
   render();

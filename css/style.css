@@ -638,3 +638,20 @@ table.att-table td button { font-size: 24px; color: #1565c0; height: 46px; }
 table.att-table td button:hover { background: rgba(21, 101, 192, 0.08); }
 table.att-table tfoot td { position: sticky; bottom: 0; z-index: 1; background: #eef3ef; border-top: 2px solid #c9d6cc; }
 table.att-table tfoot td.name { z-index: 3; }
+
+/* ---------- 묶음 수업(웰빙댄스) 관리 ---------- */
+.tabs button.group-tab { color: #7a5c2e; }
+.tabs button.group-tab[aria-selected='true'] { color: var(--ink); border-bottom-color: #c9a46b; }
+.group-card { background: #fbf6ec; }
+.group-card .chips .lv { font-size: 15px; }
+.group-head { background: var(--pc); color: var(--pc-ink); border-radius: var(--radius); padding: 16px 20px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.group-head h2 { margin: 0; font-size: 26px; }
+table.group-table { width: 100%; }
+table.group-table th { font-size: 15px; padding: 8px 6px; }
+table.group-table td { padding: 6px 8px; font-size: 17px; height: 54px; }
+table.group-table td.left { text-align: left; }
+table.group-table td.lvcell .lv { font-size: 16px; }
+table.group-table td.acts { white-space: nowrap; }
+table.group-table td.acts .btn { margin: 2px; }
+/* 출석표 칸 버튼 규칙(table.sheet td button)이 여기 버튼까지 늘리지 않게 */
+table.group-table td.acts .btn { width: auto; height: auto; min-height: 40px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; padding: 6px 10px; }
