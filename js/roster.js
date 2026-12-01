@@ -93,7 +93,10 @@ function parseWide(sh, h, classCols, roster, waitlists, notes) {
   const pay = header.findIndex((c) => PAY_RE.test(c));
   let people = 0;
   // 반 순서를 엑셀 칸 순서대로 (초급, 중급, …)
-  for (const { name: cls } of classCols) roster[cls] ||= [];
+  for (const { name: cls } of classCols) {
+    roster[cls] ||= [];
+    waitlists[cls] ||= []; // 대기자를 모두 지운 반도 '대기 없음'으로 반영되게
+  }
   for (const row of sh.rows.slice(h.row + 1)) {
     const name = String(row[h.name] ?? '').trim().replace(/\s+/g, ' ');
     if (!name || SKIP_NAME_RE.test(clean(name)) || name.length > 20 || !/[가-힣A-Za-z]/.test(name)) continue;
