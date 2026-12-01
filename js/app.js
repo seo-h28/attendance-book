@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.6';
+const APP_VERSION = '1.6.7';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -279,7 +279,7 @@ function renderPicker(today) {
     const s = summary[n];
     return h('button', { class: 'item' + (isToday ? ' today' : ''), style: colorVars(n), onclick: () => { ui.program = n; ui.view = 'check'; ui.query = ''; render(); } },
       h('b', {}, progLabel(n, { plain: true })),
-      h('span', {}, [isToday ? store.timeOn(p, wd) : store.scheduleText(p), `${count}명`].filter(Boolean).join('  ·  ')),
+      h('span', {}, [isToday ? store.timeOn(p, wd) : store.scheduleText(p), p.teacher ? `${p.teacher} 강사` : '강사 미정', `${count}명`].filter(Boolean).join('  ·  ')),
       isToday && s && h('em', { class: 'item-status' + (s.off ? ' off' : '') }, s.off ? `오늘 ${offLong(s.reason)}` : `오늘 ${s.present} / ${s.total}명 출석`));
   };
   mount(
@@ -357,7 +357,7 @@ function renderCalendar(today) {
         return h('div', { class: 'cal-item' + (s.off ? ' off' : ''), style: colorVars(s.name) },
           h('div', { class: 'ci-head' },
             h('b', {}, progLabel(s.name, { plain: true })),
-            h('span', {}, [store.timeOn(p, store.parseDate(sel).getDay()), p.teacher && `${p.teacher} 강사`].filter(Boolean).join(' · '))),
+            h('span', {}, [store.timeOn(p, store.parseDate(sel).getDay()), p.teacher ? `${p.teacher} 강사` : '강사 미정'].filter(Boolean).join(' · '))),
           s.makeupOf && h('div', { class: 'ci-makeup' }, `${md(s.makeupOf)} 수업의 보강`),
           s.off ? [h('div', { class: 'ci-status' }, offLong(s.reason)), h('div', { class: 'ci-adjust' + (s.adjust ? '' : ' pending') }, adjustText(s.adjust))]
             : past ? [
@@ -411,7 +411,8 @@ function renderCheck(today) {
   mount(
     h('header', { class: 'top' },
       h('button', { class: 'prog-btn', onclick: () => { ui.view = 'pick'; render(); } }, progLabel(ui.program, { plain: true }), h('small', {}, '바꾸기 ▾')),
-      h('div', { class: 'date' }, dateLabel(today), nth && h('small', { class: 'nth' }, nth)),
+      h('div', { class: 'date' }, dateLabel(today),
+        h('small', { class: 'nth' }, [p.teacher ? `${p.teacher} 강사` : '', nth].filter(Boolean).join(' · '))),
       h('div', { class: 'spacer' }),
       countEl,
       state.device && h('div', { class: 'device' }, state.device),
@@ -769,7 +770,7 @@ function programCard(name) {
     genderLine(name, members),
     h('dl', { class: 'pc-info' },
       h('dt', {}, '요일'), h('dd', {}, store.scheduleText(p) || h('span', { class: 'warn-text' }, '요일을 정해 주세요')),
-      p.teacher && [h('dt', {}, '강사'), h('dd', {}, p.teacher)],
+      h('dt', {}, '강사'), h('dd', {}, p.teacher || h('span', { class: 'warn-text' }, '[설정]에서 넣어 주세요')),
       h('dt', {}, '분기'), h('dd', {}, q.label, ' ',
         h('span', { class: q.over ? 'warn-text' : 'muted' }, q.index >= 0 ? `(${q.index + 1}개월차)` : q.over ? '(끝남 · 분기 완료 필요)' : '(시작 전)')),
       s && [h('dt', {}, `${store.monthLabel(month)} 수업`), h('dd', {}, `${s.held.length}회`,
