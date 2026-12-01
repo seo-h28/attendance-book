@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -836,7 +836,30 @@ function tabGroup(panel, group) {
       h('table', { class: 'sheet group-table' },
         h('thead', {}, h('tr', {}, ['반', '요일·시간', '강사', '남', '여', '대기 남/여', '미납', `${Number(month.slice(5))}월 수업`, ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, rows))),
-    h('p', { class: 'help' }, '반마다 [명단]·[휴강·보강]·[설정]은 이 표에서 바로 열 수 있어요. 반 표시 색은 [설정]에서 바꿔요.'));
+    h('p', { class: 'help' }, '반마다 [명단]·[휴강·보강]·[설정]은 이 표에서 바로 열 수 있어요. 반 표시 색은 [설정]에서 바꿔요.'),
+    waitlistTable(names));
+}
+
+/** 묶음 수업 대기자 표: 반마다 남·여 대기 순번 */
+function waitlistTable(names) {
+  const total = names.reduce((a, n) => a + (state.programs[n].waitlist?.length || 0), 0);
+  const cell = (list) => list.length
+    ? h('div', { class: 'wait-list' }, list.map((w) => h('span', { class: 'wait-item' },
+      h('b', {}, w.order === 999 ? '-' : w.order), w.name, w.kind === '신규' ? h('small', {}, '신규') : null)))
+    : h('span', { class: 'muted' }, '없음');
+  return h('div', { class: 'box' },
+    h('h3', {}, `대기자 명단 (${total}명)`),
+    h('p', { class: 'help', style: 'margin-top:0' }, '빈자리가 생기면 같은 반·같은 성별에서 순번이 빠른 분부터 연락해요. 명단 엑셀을 다시 불러오면 바뀌어요.'),
+    h('div', { class: 'sheet-wrap', style: 'max-height:none' },
+      h('table', { class: 'sheet wait-table' },
+        h('thead', {}, h('tr', {}, ['반', '남 대기', '여 대기'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, names.map((n) => {
+          const list = state.programs[n].waitlist || [];
+          return h('tr', { style: colorVars(n) },
+            h('td', { class: 'lvcell' }, h('span', { class: 'lv' }, state.programs[n].level), h('small', { class: 'muted', style: 'display:block' }, `${list.length}명`)),
+            h('td', {}, cell(list.filter((w) => w.gender === '남'))),
+            h('td', {}, cell(list.filter((w) => w.gender !== '남'))));
+        })))));
 }
 
 /** 수업 한 개 요약 카드: 꼭 필요한 정보만, 자세한 건 버튼으로 */

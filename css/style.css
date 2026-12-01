@@ -655,3 +655,13 @@ table.group-table td.acts { white-space: nowrap; }
 table.group-table td.acts .btn { margin: 2px; }
 /* 출석표 칸 버튼 규칙(table.sheet td button)이 여기 버튼까지 늘리지 않게 */
 table.group-table td.acts .btn { width: auto; height: auto; min-height: 40px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; padding: 6px 10px; }
+
+/* 대기자 표 */
+table.wait-table { width: 100%; table-layout: fixed; }
+table.wait-table th:first-child, table.wait-table td:first-child { width: 90px; }
+table.wait-table td { text-align: left; padding: 8px 10px; vertical-align: top; height: auto; }
+table.wait-table td.lvcell { text-align: center; vertical-align: middle; }
+.wait-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.wait-item { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px 3px 4px; font-size: 16px; }
+.wait-item b { display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 50%; background: var(--lv); color: var(--lv-ink); font-size: 13px; }
+.wait-item small { color: var(--primary); font-weight: 700; font-size: 12px; }
