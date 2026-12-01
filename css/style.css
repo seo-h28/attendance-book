@@ -612,3 +612,7 @@ table.sess-table td.warn { color: var(--warn); font-weight: 700; }
 /* 다른 수업이 쓰는 색: 흐리게, 누를 수 없음 */
 .swatch.taken { opacity: 0.28; cursor: not-allowed; box-shadow: 0 0 0 1.5px var(--line); position: relative; }
 .swatch.taken::after { content: '×'; color: var(--sw-ink); font-weight: 900; font-size: 18px; }
+
+/* 출석 고치기 확인창: 출석 = 굵은 파랑, 결석 = 굵은 빨강 */
+.st-in { color: #1565c0; font-weight: 800; }
+.st-out { color: #c62828; font-weight: 800; }

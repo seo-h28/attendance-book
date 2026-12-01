@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.8';
+const APP_VERSION = '1.6.9';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1249,9 +1249,10 @@ function tabGrid(panel) {
         // 잘못 누르는 일을 막으려고 한 번 묻고, 표는 다시 그리지 않고 그 칸만 바꾼다 (스크롤 위치 유지)
         btn.addEventListener('click', async () => {
           const on = !!store.getRecord(d, m.id);
+          // 이름은 굵게(동명이인은 홍길동(1234)), 출석은 굵은 파랑, 결석은 굵은 빨강
+          const word = (present) => h('b', { class: present ? 'st-in' : 'st-out' }, present ? '출석' : '결석');
           const ok = await modal('출석 고치기',
-            `${label} 님 ${md(d)}
-${on ? '출석에서 결석으로' : '결석에서 출석으로'} 바꿀까요?`,
+            h('div', { class: 'msg' }, h('b', {}, label), ` 님 ${md(d)}`, h('br'), word(on), '에서 ', word(!on), '으로 바꿀까요?'),
             [{ label: '취소', value: false }, { label: '확인', value: true, primary: true }]);
           if (!ok) return;
           store.setAttendance(d, m.id, !on);
