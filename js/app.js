@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.6.7';
+const APP_VERSION = '1.6.8';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1227,27 +1227,48 @@ function tabGrid(panel) {
     panel.append(h('div', { class: 'box' }, h('p', {}, '이 달에는 수업 날짜가 없어요. [수업 관리] → [설정]에서 요일을 정해 주세요.')));
     return;
   }
+  const footCells = {}; // 날짜별 '출석 인원' 칸 (고칠 때 그 칸만 바꿈)
   const table = h('table', { class: 'sheet' },
     h('thead', {}, h('tr', {},
       h('th', { class: 'name' }, `이름 (${members.length})`),
       dates.map((d) => h('th', { class: off.has(d) ? 'off' : '', title: why[d] || '' }, `${Number(d.slice(8))}`, h('br'), off.has(d) ? offShort(why[d]) : store.makeupFor(program, d) ? '보강' : WEEKDAYS[store.parseDate(d).getDay()])),
       h('th', {}, '계', h('br'), `/${heldCount}`))),
     h('tbody', {}, members.map((m) => {
-      let total = 0;
+      const totalCell = h('td', {});
+      const showTotal = () => (totalCell.textContent = dates.filter((d) => store.getRecord(d, m.id)).length);
+      showTotal();
+      const label = m.name + (dup.has(m.name) && m.last4 ? `(${m.last4})` : '');
       const cells = dates.map((d) => {
-        const on = !!store.getRecord(d, m.id);
-        if (on) total++;
-        return h('td', { class: off.has(d) ? 'off' : '' },
-          h('button', { 'aria-label': `${m.name} ${d} ${on ? '출석' : '결석'}`, onclick: () => { store.setAttendance(d, m.id, !on); render(); } }, on ? '○' : ''));
+        const btn = h('button', {});
+        const show = () => {
+          const on = !!store.getRecord(d, m.id);
+          btn.textContent = on ? '○' : '';
+          btn.setAttribute('aria-label', `${m.name} ${d} ${on ? '출석' : '결석'}`);
+        };
+        show();
+        // 잘못 누르는 일을 막으려고 한 번 묻고, 표는 다시 그리지 않고 그 칸만 바꾼다 (스크롤 위치 유지)
+        btn.addEventListener('click', async () => {
+          const on = !!store.getRecord(d, m.id);
+          const ok = await modal('출석 고치기',
+            `${label} 님 ${md(d)}
+${on ? '출석에서 결석으로' : '결석에서 출석으로'} 바꿀까요?`,
+            [{ label: '취소', value: false }, { label: '확인', value: true, primary: true }]);
+          if (!ok) return;
+          store.setAttendance(d, m.id, !on);
+          show();
+          showTotal();
+          footCells[d].textContent = store.countPresent(d, members);
+        });
+        return h('td', { class: off.has(d) ? 'off' : '' }, btn);
       });
       return h('tr', {},
         h('td', { class: 'name' + (m.active ? '' : ' inactive') }, m.name, dup.has(m.name) && m.last4 ? ` (${m.last4})` : '', m.extra ? ' *' : ''),
         cells,
-        h('td', {}, total));
+        totalCell);
     })),
     h('tfoot', {}, h('tr', {},
       h('td', { class: 'name' }, '출석 인원'),
-      dates.map((d) => h('td', {}, store.countPresent(d, members))),
+      dates.map((d) => (footCells[d] = h('td', {}, store.countPresent(d, members)))),
       h('td', {}, ''))));
   panel.append(h('div', { class: 'sheet-wrap' }, table));
 }
