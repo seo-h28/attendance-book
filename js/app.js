@@ -2,12 +2,12 @@ import { KEYPAD, matchName } from './hangul.js';
 import * as store from './store.js';
 import { state, WEEKDAYS, dateKey, dateLabel } from './store.js';
 import { readFile, parseRoster, findBackup } from './roster.js';
-import { buildBook, rosterTemplate, rosterSheet, download, classDates, sessions, sessionText } from './book.js';
+import { buildBook, rosterTemplate, groupTemplate, rosterSheet, download, classDates, sessions, sessionText } from './book.js';
 import { makeDemoData, DEMO_PIN, DEMO_VERSION } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.7.5';
+const APP_VERSION = '1.7.6';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -31,7 +31,7 @@ function toast(text, { undo, info } = {}) {
   t.replaceChildren(...[h('span', {}, text), undo && h('button', { onclick: () => { undo(); hideToast(); } }, '취소')].filter(Boolean));
   t.className = 'show' + (info ? ' info' : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, undo ? 4000 : 2500);
+  toastTimer = setTimeout(hideToast, undo ? 4000 : Math.max(2500, String(text).length * 90)); // 긴 안내는 오래
 }
 function hideToast() {
   document.getElementById('toast').className = '';
@@ -576,6 +576,49 @@ const TABS = [
   ['settings', '설정'],
 ];
 
+/** 파일을 받은 뒤 어디에 저장됐는지 알려 준다 */
+function saved(what) {
+  toast(`${what} 저장 완료 — PC는 '다운로드' 폴더, 태블릿은 '내 파일' → '다운로드'`, { info: true });
+}
+
+const DEFAULT_LEVELS = ['초급', '중급', '고급', '종합', '동아리'];
+
+/** 묶음 수업(웰빙댄스) 명단 양식. example 이면 지금 (체험) 명단을 채워서 */
+function downloadGroupTemplate(group = '웰빙댄스', { example = false } = {}) {
+  const names = store.programNames().filter((n) => state.programs[n].group === group);
+  const levels = names.length ? names.map((n) => state.programs[n].level) : DEFAULT_LEVELS;
+  let people = [];
+  if (example) {
+    const byKey = new Map();
+    const person = (x) => {
+      const k = `${x.name}|${x.last4}`;
+      if (!byKey.has(k)) byKey.set(k, { name: x.name, phone: x.last4 ? `010-0000-${x.last4}` : '', gender: x.gender || '', kind: x.kind || '', paid: x.paid || '', cls: {} });
+      return byKey.get(k);
+    };
+    for (const n of names) {
+      const lv = state.programs[n].level;
+      for (const m of store.membersOf(n)) person(m).cls[lv] = '수강';
+      for (const w of state.programs[n].waitlist || []) person(w).cls[lv] = w.order === 999 ? '대기' : `대기${w.order}`;
+    }
+    people = [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  }
+  download(groupTemplate(levels, people, { title: group }), `${store.isDemo && example ? '체험_' : ''}${group}_명단${example ? '_예시' : '양식'}.xlsx`);
+  saved(example ? `${group} 예시 명단` : `${group} 명단 양식`);
+}
+
+/** 명단 양식 고르기: 일반 수업 / 반이 여러 개인 수업 */
+async function templateDialog() {
+  const choice = await modal('명단 양식 받기', h('div', { class: 'mode-box' },
+    h('p', { class: 'help', style: 'margin:0' }, '어떤 양식이 필요하세요?')),
+  [
+    { label: '닫기', value: null },
+    { label: '일반 수업', value: 'plain' },
+    { label: '웰빙댄스 (반 여러 개)', value: 'group', primary: true },
+  ]);
+  if (choice === 'plain') { download(rosterTemplate(), '출석부_명단양식.xlsx'); saved('명단 양식'); }
+  if (choice === 'group') downloadGroupTemplate(groupNames()[0] || '웰빙댄스');
+}
+
 /** 묶음 수업 이름들 (예: ['웰빙댄스']) */
 const groupNames = () => [...new Set(store.programNames().map((n) => state.programs[n].group).filter(Boolean))];
 
@@ -747,7 +790,7 @@ function tabRoster(panel) {
     h('div', { class: 'action-bar' },
       h('button', { class: 'btn primary', onclick: importFile }, '명단 엑셀 불러오기'),
       h('button', { class: 'btn', onclick: addProgramDialog }, '+ 수업 추가'),
-      h('button', { class: 'btn ghost', onclick: () => download(rosterTemplate(), '출석부_명단양식.xlsx') }, '명단 양식 받기')),
+      h('button', { class: 'btn ghost', onclick: templateDialog }, '명단 양식 받기')),
     h('p', { class: 'help', style: 'margin:-4px 0 0' }, '신청 명단 엑셀에 "이름·전화번호·프로그램명" 칸이 있으면 수업별로 자동으로 나뉩니다.'));
   if (!names.length) return;
 
@@ -797,7 +840,7 @@ function tabGroup(panel, group) {
     const period = quarterMode ? '이번분기' : `${month.slice(0, 4)}년${Number(month.slice(5))}월`;
     download(blob, `${store.isDemo ? '체험_' : ''}출석부_${group}_${period}_${stamp}.xlsx`);
     store.markExported();
-    toast(`${group} 출석부(반 ${names.length}개)를 저장했습니다`, { info: true });
+    saved(`${group} 출석부(반 ${names.length}개)`);
   };
   const rows = names.map((n) => {
     const p = state.programs[n];
@@ -832,6 +875,12 @@ function tabGroup(panel, group) {
           h('option', { value: '1', selected: ui.groupMonths === 1 }, `이번 달 (${Number(month.slice(5))}월)`)),
         h('button', { class: 'btn primary', onclick: save }, `${group} 출석부 저장 (반 ${names.length}개)`),
         h('button', { class: 'btn', onclick: importFile }, '명단 엑셀 다시 불러오기'))),
+    h('div', { class: 'box' },
+      h('h3', {}, `${group} 명단 양식`),
+      h('p', {}, '명단을 적는 엑셀 양식이에요. 반 칸에 수강·대기·취소를 고르면 반별 인원이 자동으로 계산돼요.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => downloadGroupTemplate(group) }, '빈 양식 받기'),
+        store.isDemo && h('button', { class: 'btn', onclick: () => downloadGroupTemplate(group, { example: true }) }, '예시 명단 받기 (가짜 이름)'))),
     h('div', { class: 'sheet-wrap', style: 'max-height:none' },
       h('table', { class: 'sheet group-table' },
         h('thead', {}, h('tr', {}, ['반', '요일·시간', '강사', '남', '여', '대기 남/여', '미납', `${Number(month.slice(5))}월 수업`, ''].map((t) => h('th', {}, t)))),
@@ -1458,7 +1507,7 @@ function saveBook() {
   const who = state.device ? `_${state.device.replace(/[\\/:*?"<>|\s]/g, '')}` : '';
   download(blob, `${store.isDemo ? '체험_' : ''}출석부_${ui.bookProgram.replace('group:', '') || '전체'}_${period}${who}_${stamp}.xlsx`);
   store.markExported();
-  toast('출석부를 저장했습니다 (다운로드 폴더)', { info: true });
+  saved('출석부');
   render();
 }
 

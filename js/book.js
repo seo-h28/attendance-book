@@ -1,5 +1,5 @@
 // 출석부 엑셀 만들기 (월별 또는 분기별)
-import { S, colName, writeXlsx } from './xlsx.js';
+import { S, DXF, colName, writeXlsx } from './xlsx.js';
 import { state, membersOf, duplicateNames, getRecord, dateKey, parseDate, WEEKDAYS, exportData, scheduleText, offReason, joinedOf, monthLabel, quarterOf, addMonths, adjustOf, makeupFor } from './store.js';
 import { backupSheet } from './roster.js';
 
@@ -216,6 +216,92 @@ export function buildBook(programs, startMonth, months) {
     startMonth === 'quarter' ? programSheet(p, quarterOf(p).start, 3) : programSheet(p, startMonth, months));
   sheets.push(backupSheet(exportData()));
   return writeXlsx(sheets);
+}
+
+/**
+ * 웰빙댄스처럼 반이 여러 개인 수업의 명단 양식 ('한 사람 한 줄').
+ * 반 칸: 수강 / 대기N / 취소 (목록에서 고름), 성별·구분·납부, 반별현황 시트는 자동 계산.
+ * @param {string[]} levels  반 이름 (초급, 중급 …)
+ * @param {{name,phone,gender,kind,paid,note,cls:Object<string,string>}[]} people  채워 넣을 사람 (빈 양식이면 [])
+ */
+export function groupTemplate(levels, people = [], { cap = 40, title = '웰빙댄스' } = {}) {
+  const H = (v) => ({ v, s: S.header });
+  const C = (v) => ({ v, s: S.center });
+  const L = (v) => ({ v, s: S.left });
+  const MAXROW = 400;
+  const classCols = levels.map((_, i) => colName(5 + i));
+  const PAY = colName(6 + levels.length);
+  const NOTE = colName(7 + levels.length);
+  const countCell = (r) => ({ f: `IF(B${r}="","",COUNTIF(${classCols[0]}${r}:${classCols.at(-1)}${r},"수강"))`, s: S.total });
+  const body = people.map((p, i) => [C(i + 1), L(p.name), L(p.phone), C(p.gender), C(p.kind),
+    ...levels.map((lv) => C(p.cls[lv] || '')), countCell(i + 2), C(p.paid), L(p.note || '')]);
+  // 빈 줄도 미리 만들어 둔다 (번호·수강 반 수 수식)
+  for (let r = people.length + 2; r <= Math.max(people.length + 41, 200); r++) {
+    body.push([C(r - 1), L(''), L(''), C(''), C(''), ...levels.map(() => C('')), countCell(r), C(''), L('')]);
+  }
+  const listSheet = {
+    name: '전체명단',
+    rows: [[H('번호'), H('이름'), H('연락처'), H('성별'), H('구분'), ...levels.map(H), H('수강 반 수'), H('납부'), H('비고')], ...body],
+    cols: [6, 10, 16, 6, 7, ...levels.map(() => 8), 10, 7, 24],
+    freeze: [2, 1],
+    autoFilter: `A1:${NOTE}${MAXROW}`,
+    validations: [
+      { sqref: `D2:D${MAXROW}`, list: ['남', '여'], strict: true },
+      { sqref: `E2:E${MAXROW}`, list: ['신규', '기존'] },
+      { sqref: `${classCols[0]}2:${classCols.at(-1)}${MAXROW}`, list: ['수강', '대기1', '대기2', '대기3', '대기4', '대기5', '취소'] },
+      { sqref: `${PAY}2:${PAY}${MAXROW}`, list: ['완료', '미납'], strict: true },
+    ],
+    conditional: [
+      { sqref: `${classCols[0]}2:${classCols.at(-1)}${MAXROW}`, rules: [{ equal: '수강', dxf: DXF.green }, { beginsWith: '대기', dxf: DXF.yellow }, { equal: '취소', dxf: DXF.gray }] },
+      { sqref: `${PAY}2:${PAY}${MAXROW}`, rules: [{ equal: '미납', dxf: DXF.red }] },
+    ],
+  };
+  const rng = (col) => `'전체명단'!$${col}$2:$${col}$${MAXROW}`;
+  const statusSheet = {
+    name: '반별현황',
+    rows: [
+      [H('정원 →'), H('남'), H('여'), { v: '← 정원을 바꾸려면 아래 숫자를 고치세요', s: S.info }],
+      [H('정원'), C(cap), C(cap)],
+      [],
+      ['반', '수강 남', '수강 여', '빈자리 남', '빈자리 여', '대기 남', '대기 여', '미납', '취소'].map(H),
+      ...levels.map((lv, i) => {
+        const col = classCols[i];
+        const r = i + 5;
+        return [H(lv),
+          { f: `COUNTIFS(${rng('D')},"남",${rng(col)},"수강")`, s: S.center },
+          { f: `COUNTIFS(${rng('D')},"여",${rng(col)},"수강")`, s: S.center },
+          { f: `MAX(0,$B$2-B${r})`, s: S.total },
+          { f: `MAX(0,$C$2-C${r})`, s: S.total },
+          { f: `COUNTIFS(${rng('D')},"남",${rng(col)},"대기*")`, s: S.center },
+          { f: `COUNTIFS(${rng('D')},"여",${rng(col)},"대기*")`, s: S.center },
+          { f: `COUNTIFS(${rng(col)},"수강",${rng(PAY)},"미납")`, s: S.center },
+          { f: `COUNTIF(${rng(col)},"취소")`, s: S.center }];
+      }),
+      [],
+      [{ v: '※ 이 시트는 [전체명단]을 보고 자동으로 계산됩니다. 정원 숫자만 고칠 수 있어요.', s: S.info }],
+    ],
+    cols: [10, 9, 9, 10, 10, 9, 9, 8, 8],
+  };
+  const guideSheet = {
+    name: '안내',
+    rows: [
+      [{ v: `${title} 명단 양식`, s: S.title }],
+      [],
+      ...[
+        '1. [전체명단]에 한 분당 한 줄씩 적습니다. 여러 반을 들어도 한 줄입니다.',
+        `2. 반 칸(${levels.join('·')})은 칸을 눌러 목록에서 고릅니다: 수강 / 대기1, 대기2… / 취소`,
+        '   - 대기 순번은 남녀 따로 매깁니다. 5번보다 크면 "대기12"처럼 직접 적어도 됩니다.',
+        '   - 칸 색이 자동으로 바뀝니다: 수강 = 초록, 대기 = 노랑, 취소 = 회색',
+        '3. 성별(남/여)과 납부(완료/미납)도 목록에서 고릅니다. 미납은 빨간 글씨로 보입니다.',
+        '4. "수강 반 수"는 자동으로 세어집니다. 직접 적지 마세요.',
+        '5. [반별현황] 시트에서 반마다 수강 인원, 빈자리, 대기, 미납을 바로 볼 수 있습니다.',
+        '6. 다 적었으면 출석부 앱 [관리] → [명단 엑셀 불러오기]로 이 파일을 넣습니다.',
+        '   - 취소하신 분이 있으면 불러올 때 "이 파일로 명단 바꾸기"를 고르세요.',
+      ].map((t) => [L(t)]),
+    ],
+    cols: [95],
+  };
+  return writeXlsx([guideSheet, listSheet, statusSheet]);
 }
 
 /** 담당자용 빈 명단 양식 */
