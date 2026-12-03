@@ -2,12 +2,12 @@ import { KEYPAD, matchName } from './hangul.js';
 import * as store from './store.js';
 import { state, WEEKDAYS, dateKey, dateLabel } from './store.js';
 import { readFile, parseRoster, findBackup } from './roster.js';
-import { buildBook, rosterTemplate, groupTemplate, rosterSheet, download, classDates, sessions, sessionText } from './book.js';
+import { buildBook, rosterTemplate, groupTemplate, rosterSheet, download, classDates, sessions, sessionText, genderNumbers, sortByGender } from './book.js';
 import { makeDemoData, DEMO_PIN, DEMO_VERSION } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.7.6';
+const APP_VERSION = '1.8.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -656,7 +656,8 @@ async function importFile() {
   try { backup = findBackup(sheets); } catch {}
   if (backup) return mergeBackup(backup, file.name);
 
-  let { roster, notes, waitlists, wide } = parseRoster(sheets);
+  let { roster, notes, waitlists, wide, newbies } = parseRoster(sheets);
+  let prefixName = '';
   const groupInfo = {}; // 수업 → { group, level, order }
   if (wide) {
     // '한 사람 한 줄' 양식: 반 이름(초급, 중급…) 앞에 붙일 수업 이름을 한 번 묻는다
@@ -678,6 +679,7 @@ async function importFile() {
       h('div', { class: 'field' }, '반 표시 색 (나중에 반마다 [설정]에서 바꿀 수 있어요)', sample)),
     [{ label: '취소', value: null }, { label: '다음', primary: true, value: () => input.value.trim() }]);
     if (prefix == null) return;
+    prefixName = prefix;
     const rename = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [prefix ? `${prefix} ${k}` : k, v]));
     if (prefix) classes.forEach((c, i) => (groupInfo[`${prefix} ${c}`] = { group: prefix, level: c, order: i }));
     roster = rename(roster);
@@ -686,6 +688,12 @@ async function importFile() {
   const programs = Object.keys(roster);
   if (!programs.length) return modal('명단을 찾지 못했습니다', '엑셀 첫 부분에 "이름"과 "전화번호" 제목 칸이 있는지 확인해 주세요.\n[빈 명단 양식 받기]로 받은 양식을 쓰면 가장 확실합니다.' + (notes.length ? '\n\n' + notes.join('\n') : ''));
 
+  // 신규 회원은 초급반만: 다른 반에 적힌 분은 (기본으로) 그 반에서 뺀다
+  const newbieCb = h('input', { type: 'checkbox', checked: true, style: 'width:22px;height:22px' });
+  const newbieCheck = newbies?.length > 0 && h('div', { class: 'notes', style: 'background:#fdecea;color:#9c0006' },
+    h('b', {}, `신규인데 ${newbies[0].entry} 말고 다른 반에 적힌 분 ${newbies.length}명`),
+    h('div', { style: 'margin:4px 0' }, newbies.slice(0, 12).map((x) => `${x.name}(${x.cls} ${x.status})`).join(', ') + (newbies.length > 12 ? ' …' : '')),
+    h('label', { class: 'check-line', style: 'font-size:16px' }, newbieCb, `신규 회원은 ${newbies[0].entry}반에만 넣기 (위 분들은 그 반에서 뺌)`));
   const checks = {};
   const colors = {};
   // 새 수업에는 아직 안 쓴 색을 무지개 순서로 미리 골라 둔다 (바꿀 수 있음)
@@ -757,9 +765,19 @@ async function importFile() {
             swatches(colors[p], (i) => { used.delete(colors[p]); colors[p] = i; used.add(i); }, store.usedColors())));
       })),
     notes.length > 0 && h('div', { class: 'notes' }, notes.map((n) => h('div', {}, '• ' + n))),
+    newbieCheck,
     h('p', { class: 'help' }, wide ? '이름, 전화 뒷 4자리, 성별·구분·납부만 저장합니다.' : '이름과 전화 뒷 4자리만 저장합니다.'));
   const ok = await modal('명단 불러오기', body, [{ label: '취소', value: false }, { label: '명단 적용', value: true, primary: true }]);
   if (!ok) return;
+  if (newbies?.length && newbieCb.checked) {
+    const full = (cls) => (prefixName ? `${prefixName} ${cls}` : cls);
+    for (const x of newbies) {
+      const p = full(x.cls);
+      const same = (y) => y.name === x.name && y.last4 === x.last4;
+      if (roster[p]) roster[p] = roster[p].filter((y) => !same(y));
+      if (waitlists[p]) waitlists[p] = waitlists[p].filter((y) => !same(y));
+    }
+  }
   const chosen = Object.fromEntries(programs.filter((p) => checks[p].checked).map((p) => [p, roster[p]]));
   if (!Object.keys(chosen).length) return;
   for (const p of Object.keys(chosen)) if (p in colors) store.ensureProgram(p, { color: colors[p], quarter: quarters[p], ...groupInfo[p] });
@@ -1270,11 +1288,15 @@ function memberDialog(program) {
   };
 
   const draw = () => {
-    const all = store.membersOf(program);
+    const plain = store.membersOf(program);
+    const hasGender = plain.some((m) => m.gender);
+    const all = hasGender ? sortByGender(plain) : plain;
+    const no = genderNumbers(all);
+    const gcount = hasGender ? ` (남 ${all.filter((m) => m.gender === '남').length} · 여 ${all.filter((m) => m.gender === '여').length})` : '';
     const dup = store.duplicateNames(all);
     const q = filter.value.trim();
     const rows = q ? all.filter((m) => matchName(m.name, q)) : all;
-    count.textContent = q ? `${rows.length}명 / 전체 ${all.length}명` : `전체 ${all.length}명`;
+    count.textContent = q ? `${rows.length}명 / 전체 ${all.length}명` : `전체 ${all.length}명${gcount}`;
     tbody.replaceChildren(...rows.map((m) => {
       const n = all.indexOf(m) + 1;
       const save = (nameEl, tailEl) => {
@@ -1300,7 +1322,7 @@ function memberDialog(program) {
       tailEl = cellInput(m.last4, { 'aria-label': `${n}행 전화번호 뒷자리`, inputmode: 'numeric', maxlength: '4' }, () => save(nameEl, tailEl));
       return h('tr', { class: dup.has(m.name) ? 'dup' : '' },
         h('th', { class: 'rn' }, n + 1),
-        h('td', {}, n),
+        h('td', {}, hasGender ? no.get(m) : n),
         h('td', {}, nameEl),
         h('td', {}, tailEl),
         h('td', { class: 'ro' }, program),

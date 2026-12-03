@@ -219,7 +219,7 @@ export function readCsv(buffer, name) {
 // 스타일 번호 (styles.xml 의 cellXfs 순서)
 export const S = { title: 1, header: 2, center: 3, left: 4, off: 5, info: 6, total: 7, mark: 8 };
 // 조건부 서식 색 번호 (styles.xml 의 dxfs 순서)
-export const DXF = { green: 0, yellow: 1, gray: 2, red: 3 };
+export const DXF = { green: 0, yellow: 1, gray: 2, red: 3, redFill: 4 };
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -253,11 +253,12 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="표준" xfId="0" builtinId="0"/></cellStyles>
-<dxfs count="4">
+<dxfs count="5">
 <dxf><font><color rgb="FF1E6B3A"/></font><fill><patternFill><bgColor rgb="FFD7EFDD"/></patternFill></fill></dxf>
 <dxf><font><color rgb="FF7A5300"/></font><fill><patternFill><bgColor rgb="FFFFF1B8"/></patternFill></fill></dxf>
 <dxf><font><color rgb="FF777777"/></font><fill><patternFill><bgColor rgb="FFE4E4E4"/></patternFill></fill></dxf>
 <dxf><font><b/><color rgb="FFC0392B"/></font></dxf>
+<dxf><font><b/><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>
 </dxfs>
 </styleSheet>`;
 
@@ -322,7 +323,10 @@ function sheetXml(sh) {
     const first = cf.sqref.split(':')[0];
     out.push(`<conditionalFormatting sqref="${cf.sqref}">`);
     for (const rule of cf.rules) {
-      if (rule.beginsWith != null) {
+      if (rule.expression) {
+        // 식이 참이면 칠한다 (식은 sqref 의 왼쪽 위 칸 기준)
+        out.push(`<cfRule type="expression" dxfId="${rule.dxf}" priority="${priority++}"><formula>${esc(rule.expression)}</formula></cfRule>`);
+      } else if (rule.beginsWith != null) {
         const t = esc(rule.beginsWith);
         out.push(`<cfRule type="beginsWith" dxfId="${rule.dxf}" priority="${priority++}" operator="beginsWith" text="${t}"><formula>LEFT(${first},${[...rule.beginsWith].length})="${t}"</formula></cfRule>`);
       } else {

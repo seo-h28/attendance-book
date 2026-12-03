@@ -86,7 +86,7 @@ function findClassColumns(rows, h) {
 }
 
 /** '한 사람 한 줄' 양식 읽기: 반마다 수강자 명단과 대기자 명단 */
-function parseWide(sh, h, classCols, roster, waitlists, notes) {
+function parseWide(sh, h, classCols, roster, waitlists, notes, newbies) {
   const header = (sh.rows[h.row] || []).map(clean);
   const g = header.findIndex((c) => GENDER_RE.test(c));
   const k = header.findIndex((c) => KIND_RE.test(c));
@@ -97,6 +97,8 @@ function parseWide(sh, h, classCols, roster, waitlists, notes) {
     roster[cls] ||= [];
     waitlists[cls] ||= []; // 대기자를 모두 지운 반도 '대기 없음'으로 반영되게
   }
+  // 신규 회원은 초급반만 (초급이 없으면 첫 번째 반)
+  const entry = (classCols.find((x) => clean(x.name) === '초급') || classCols[0]).name;
   for (const row of sh.rows.slice(h.row + 1)) {
     const name = String(row[h.name] ?? '').trim().replace(/\s+/g, ' ');
     if (!name || SKIP_NAME_RE.test(clean(name)) || name.length > 20 || !/[가-힣A-Za-z]/.test(name)) continue;
@@ -110,6 +112,9 @@ function parseWide(sh, h, classCols, roster, waitlists, notes) {
     people++;
     for (const { c, name: cls } of classCols) {
       const v = clean(row[c]);
+      if (info.kind === '신규' && cls !== entry && (v === '수강' || v.startsWith('대기'))) {
+        newbies.push({ name: info.name, last4: info.last4, cls, status: v, entry });
+      }
       if (v === '수강') {
         const list = (roster[cls] ||= []);
         if (!list.some((p) => p.name === info.name && p.last4 === info.last4)) list.push({ ...info });
@@ -132,6 +137,7 @@ export function parseRoster(sheets) {
   const waitlists = {};
   const notes = [];
   let wide = false;
+  const newbies = []; // 신규인데 초급 말고 다른 반에 적힌 분
   for (const sh of sheets) {
     if (sh.hidden || sh.name === BACKUP_SHEET) continue;
     const h = findHeader(sh.rows);
@@ -142,7 +148,7 @@ export function parseRoster(sheets) {
     const classCols = h.program < 0 ? findClassColumns(sh.rows, h) : [];
     if (classCols.length) {
       wide = true;
-      parseWide(sh, h, classCols, roster, waitlists, notes);
+      parseWide(sh, h, classCols, roster, waitlists, notes, newbies);
       continue;
     }
     let count = 0;
@@ -177,5 +183,5 @@ export function parseRoster(sheets) {
       if (c > 1 && list.filter((p) => p.name === n && !p.last4).length) notes.push(`${program}: 동명이인 '${n}' 중 전화번호 없는 분이 있음`);
     }
   }
-  return { roster, notes, waitlists, wide };
+  return { roster, notes, waitlists, wide, newbies };
 }

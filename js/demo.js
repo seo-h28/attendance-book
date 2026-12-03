@@ -4,7 +4,7 @@ import { holidayName } from './holidays.js';
 
 export const DEMO_PIN = '0000';
 // 체험 데이터 내용이 바뀌면 올린다 → 체험 모드를 열 때 새 가상 데이터로 자동 교체
-export const DEMO_VERSION = 2;
+export const DEMO_VERSION = 3;
 
 const SUR = [...'김이박최정강조윤장임한오서신권황안송류홍'];
 const GIVEN = ['미자', '영희', '순자', '옥순', '정숙', '영자', '말순', '춘자', '경자', '명숙',
@@ -100,7 +100,8 @@ export function makeDemoData(seed = Date.now()) {
     const name = pick(SUR) + pick(gender === '남' ? MALE : FEMALE);
     if (seenW.has(name)) continue;
     seenW.add(name);
-    pool.push({ name, last4: String(1001 + pool.length), gender, kind: rand() < 0.35 ? '신규' : '기존', paid: rand() < 0.94 ? '완료' : '미납' });
+    // 세 번째 분은 다섯 반을 모두 듣는 기존 회원
+    pool.push({ name, last4: String(1001 + pool.length), gender, kind: pool.length !== 2 && rand() < 0.35 ? '신규' : '기존', paid: rand() < 0.94 ? '완료' : '미납' });
   }
   WELLBEING.forEach((c, i) => {
     programs[c.name] = {
@@ -114,6 +115,7 @@ export function makeDemoData(seed = Date.now()) {
       const k = `${c.name}|${x.gender}`;
       const r = n === 2 ? 0 : rand(); // 세 번째 분: 다섯 반 모두 수강하는 예
       if (r >= 0.5) continue;
+      if (x.kind === '신규' && c.level !== '초급') continue; // 신규 회원은 초급반만
       if ((taken[k] || 0) < (c.cap || 40)) {
         taken[k] = (taken[k] || 0) + 1;
         const id = memberId(c.name, x.name, x.last4);

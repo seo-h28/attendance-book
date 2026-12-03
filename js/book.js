@@ -78,6 +78,21 @@ function registrationText(members, startMonth, months) {
 
 const genderRank = (m) => (m.gender === '남' ? 0 : m.gender === '여' ? 1 : 2);
 
+/** 남/여 따로 매긴 번호: Map(사람 → '남1', '여3' …). 성별이 없으면 그냥 숫자 */
+export function genderNumbers(list) {
+  const count = {};
+  return new Map(list.map((m) => {
+    const g = m.gender || '';
+    count[g] = (count[g] || 0) + 1;
+    return [m, `${g}${count[g]}`];
+  }));
+}
+
+/** 성별이 있으면 남 → 여 → 나머지, 같은 성별은 가나다순 */
+export function sortByGender(list) {
+  return [...list].sort((a, b) => genderRank(a) - genderRank(b) || a.name.localeCompare(b.name, 'ko') || (a.last4 || '').localeCompare(b.last4 || ''));
+}
+
 function programSheet(program, startMonth, months) {
   const p = state.programs[program] || { days: [], off: [] };
   const dates = classDates(program, startMonth, months);
@@ -122,6 +137,7 @@ function programSheet(program, startMonth, months) {
     scheduleText(p),
     p.teacher ? `${p.teacher} 강사` : '',
     registrationText(members, startMonth, months),
+    hasGender && `남 ${members.filter((m) => m.gender === '남').length}명 · 여 ${members.filter((m) => m.gender === '여').length}명`,
     sessionText(sessions(program, startMonth, months)),
   ].filter(Boolean);
   rows[1] = [{ v: info.join('  /  '), s: S.info }];
@@ -150,9 +166,10 @@ function programSheet(program, startMonth, months) {
   rows[2] = head1;
   rows[3] = head2;
 
+  const genderNo = genderNumbers(members);
   members.forEach((mb, n) => {
     const row = [
-      { v: n + 1, s: S.center },
+      { v: hasGender ? genderNo.get(mb) : n + 1, s: S.center },
       { v: mb.name + (mb.removed ? ' (취소)' : '') + (mb.paid === '미납' ? ' (미납)' : '') + (mb.extra ? ' *' : ''), s: S.left },
       ...(hasGender ? [{ v: mb.gender || '', s: S.center }] : []),
       { v: dup.has(mb.name) ? mb.last4 : '', s: S.center },
@@ -252,6 +269,8 @@ export function groupTemplate(levels, people = [], { cap = 40, title = '웰빙�
       { sqref: `${PAY}2:${PAY}${MAXROW}`, list: ['완료', '미납'], strict: true },
     ],
     conditional: [
+      // 신규 회원은 초급반만: 초급(첫 반) 말고 다른 반에 무엇이든 적으면 빨간 칸 (가장 먼저 검사)
+      ...(levels.length > 1 ? [{ sqref: `${classCols[1]}2:${classCols.at(-1)}${MAXROW}`, rules: [{ expression: `AND($E2="신규",${classCols[1]}2<>"")`, dxf: DXF.redFill }] }] : []),
       { sqref: `${classCols[0]}2:${classCols.at(-1)}${MAXROW}`, rules: [{ equal: '수강', dxf: DXF.green }, { beginsWith: '대기', dxf: DXF.yellow }, { equal: '취소', dxf: DXF.gray }] },
       { sqref: `${PAY}2:${PAY}${MAXROW}`, rules: [{ equal: '미납', dxf: DXF.red }] },
     ],
@@ -292,7 +311,8 @@ export function groupTemplate(levels, people = [], { cap = 40, title = '웰빙�
         `2. 반 칸(${levels.join('·')})은 칸을 눌러 목록에서 고릅니다: 수강 / 대기1, 대기2… / 취소`,
         '   - 대기 순번은 남녀 따로 매깁니다. 5번보다 크면 "대기12"처럼 직접 적어도 됩니다.',
         '   - 칸 색이 자동으로 바뀝니다: 수강 = 초록, 대기 = 노랑, 취소 = 회색',
-        '3. 성별(남/여)과 납부(완료/미납)도 목록에서 고릅니다. 미납은 빨간 글씨로 보입니다.',
+        `3. 신규 회원은 ${levels[0]}반에만 적습니다. 신규인데 다른 반 칸에 적으면 칸이 빨갛게 표시됩니다.`,
+        '   성별(남/여)과 납부(완료/미납)도 목록에서 고릅니다. 미납은 빨간 글씨로 보입니다.',
         '4. "수강 반 수"는 자동으로 세어집니다. 직접 적지 마세요.',
         '5. [반별현황] 시트에서 반마다 수강 인원, 빈자리, 대기, 미납을 바로 볼 수 있습니다.',
         '6. 다 적었으면 출석부 앱 [관리] → [명단 엑셀 불러오기]로 이 파일을 넣습니다.',
@@ -327,14 +347,17 @@ export function rosterSheet(program) {
   const members = membersOf(program);
   const dup = duplicateNames(members);
   const waits = state.programs[program]?.waitlist || [];
+  const hasGender = members.some((m) => m.gender);
+  const ordered = hasGender ? sortByGender(members) : members;
+  const no = genderNumbers(ordered);
   const head = (cells) => cells.map((v) => ({ v, s: S.header }));
   return writeXlsx([
     {
       name: program,
       rows: [
         head(['번호', '이름', '전화번호 뒷자리', '프로그램명', '비고']),
-        ...members.map((m, i) => [
-          { v: i + 1, s: S.center },
+        ...ordered.map((m, i) => [
+          { v: hasGender ? no.get(m) : i + 1, s: S.center },
           { v: m.name, s: S.left },
           { v: m.last4, s: S.center },
           { v: program, s: S.left },
