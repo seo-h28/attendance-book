@@ -7,7 +7,7 @@ import { makeDemoData, DEMO_PIN, DEMO_VERSION } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -257,7 +257,8 @@ function renderWelcome() {
       h('h1', {}, '출석부'),
       h('p', { class: 'help', style: 'font-size:19px' },
         '아직 명단이 없습니다.', h('br'),
-        '[관리] → [명단 엑셀 불러오기]로 신청 명단을 넣어 주세요.'),
+        '[관리] → [명단 엑셀 불러오기]로 신청 명단을 넣어 주세요.', h('br'),
+        '웰빙댄스는 [관리] → [수업 관리]의 "웰빙댄스 시작하기"를 보세요.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: openAdmin }, '관리 화면 열기'),
         !store.isDemo && h('button', { class: 'btn', onclick: () => { location.href = location.pathname + '?demo'; } }, '가상 데이터로 체험해 보기')),
@@ -810,6 +811,18 @@ function tabRoster(panel) {
       h('button', { class: 'btn', onclick: addProgramDialog }, '+ 수업 추가'),
       h('button', { class: 'btn ghost', onclick: templateDialog }, '명단 양식 받기')),
     h('p', { class: 'help', style: 'margin:-4px 0 0' }, '신청 명단 엑셀에 "이름·전화번호·프로그램명" 칸이 있으면 수업별로 자동으로 나뉩니다.'));
+  // 웰빙댄스(반 여러 개) 명단을 아직 안 넣었으면, 어디서 시작하는지 알려 준다
+  if (!groupNames().length) {
+    panel.append(h('div', { class: 'box group-start', style: paletteVars(store.GROUP_BG) },
+      h('h3', {}, '웰빙댄스 (반 여러 개) 시작하기'),
+      h('ol', { class: 'help', style: 'padding-left:22px;line-height:1.9;margin:6px 0' },
+        h('li', {}, h('b', {}, '[웰빙댄스 양식 받기]'), '로 엑셀 양식을 받아요 (PC는 다운로드 폴더, 태블릿은 내 파일 → 다운로드)'),
+        h('li', {}, '양식에 이름·연락처·성별을 적고, 반 칸(초급~동아리)에 수강·대기·취소를 골라요'),
+        h('li', {}, h('b', {}, '[명단 엑셀 불러오기]'), '로 그 파일을 넣으면 위쪽 탭 줄에 ', h('b', {}, '[웰빙댄스]'), ' 탭이 생겨요')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => downloadGroupTemplate('웰빙댄스') }, '웰빙댄스 양식 받기'),
+        h('button', { class: 'btn primary', onclick: importFile }, '명단 엑셀 불러오기'))));
+  }
   if (!names.length) return;
 
   // 보강 여부를 아직 정하지 않은 날: 여기서 바로 정한다
