@@ -5,9 +5,10 @@ import { readFile, parseRoster, findBackup } from './roster.js';
 import { buildBook, rosterTemplate, groupTemplate, rosterSheet, download, classDates, sessions, sessionText, genderNumbers, sortByGender } from './book.js';
 import { makeDemoData, DEMO_PIN, DEMO_VERSION } from './demo.js';
 import { holidayName, HOLIDAYS, HOLIDAYS_UNTIL } from './holidays.js';
+import * as merge from './merge.js';
 
 // 코드를 고쳐 배포할 때마다 올린다 (sw.js 의 VERSION 과 같이)
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 
 /* ---------- 작은 도우미 ---------- */
 
@@ -1523,7 +1524,95 @@ function tabExport(panel) {
         h('li', {}, '각 태블릿에서 [출석부 엑셀 저장]'),
         h('li', {}, '파일을 한 기기(담당자 PC 등)로 옮기기'),
         h('li', {}, '그 기기에서 아래 [다른 기기 파일 합치기]')),
-      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: importFile }, '다른 기기 파일 합치기'))));
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: importFile }, '다른 기기 파일 합치기'))),
+    h('div', { class: 'box' },
+      h('h3', {}, '국가 사이트 자료 합치기'),
+      h('p', {}, '서비스 입금관리에서 받은 입금목록(프로그램마다 한 파일)과 대상자목록을 이름으로 맞춰 엑셀 한 장으로 합쳐요. 전화번호가 입금목록 옆에 붙어요.'),
+      h('p', { class: 'help', style: 'margin:0' }, '파일은 합쳐서 내려받기만 하고 이 앱에는 저장하지 않아요.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: mergeTool }, '자료 합치기 열기'))));
+}
+
+/** 여러 파일 고르기 */
+function pickFiles(accept = '.xlsx,.csv') {
+  return new Promise((resolve) => {
+    const input = h('input', { type: 'file', accept, multiple: true, style: 'display:none' });
+    input.addEventListener('change', () => { resolve([...input.files]); input.remove(); });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+/**
+ * 국가 사이트 자료 합치기: 입금목록(엑셀2, 여러 개) + 대상자목록(엑셀3) [+ 프로그램목록(엑셀1)]
+ * 파일을 한꺼번에 넣으면 칸 제목을 보고 어떤 파일인지 알아서 나눈다. 앱에는 저장하지 않는다.
+ */
+async function mergeTool() {
+  let people = null; // { file, list }
+  let programs = []; // 엑셀1 프로그램 이름들
+  const groups = []; // { file, payments, program, subject }
+  const msgs = [];
+  const body = h('div', { class: 'form' });
+  const listId = 'merge-programs';
+
+  const addFiles = async () => {
+    const files = await pickFiles();
+    for (const f of files) {
+      try {
+        const sheets = await readFile(f);
+        const kind = merge.detectKind(sheets);
+        if (kind === 'people') people = { file: f.name, list: merge.parsePeople(sheets) };
+        else if (kind === 'programs') programs = merge.parseProgramList(sheets);
+        else if (kind === 'payments') groups.push({ file: f.name, payments: merge.parsePayments(sheets), program: '', subject: '' });
+        else msgs.push(`'${f.name}'은 어떤 파일인지 알 수 없어요 (입금목록·대상자목록·프로그램목록이 아님)`);
+      } catch (e) {
+        msgs.push(`'${f.name}': ${e.message || e}`);
+      }
+    }
+    draw();
+  };
+
+  const draw = () => {
+    const merged = people && groups.length ? merge.mergeRows(groups, people.list) : [];
+    const found = merged.filter((r) => r.phone).length;
+    const check = merged.filter((r) => r.note).length;
+    body.replaceChildren(...[
+      h('p', { class: 'help', style: 'margin:0' }, '세 가지 파일을 한꺼번에 골라도 돼요. 칸 제목을 보고 알아서 나눠요.'),
+      h('div', { class: 'row', style: 'margin:0' }, h('button', { class: 'btn primary', onclick: addFiles }, '파일 넣기 (여러 개 가능)')),
+      h('h3', { style: 'margin:6px 0 0' }, '1. 대상자목록 (전화번호)'),
+      people ? h('p', { style: 'margin:0' }, `✓ ${people.file} · ${people.list.length}명`) : h('p', { class: 'warn-text', style: 'margin:0' }, '아직 없어요 — "대상자별 기준관리"에서 받은 파일을 넣어 주세요'),
+      h('h3', { style: 'margin:6px 0 0' }, '2. 입금목록 (프로그램마다 한 파일)'),
+      groups.length
+        ? h('div', { class: 'merge-list' }, groups.map((g, i) => h('div', { class: 'merge-item' },
+          h('div', {}, h('b', {}, g.file), h('span', { class: 'help', style: 'margin:0 0 0 8px' }, `${g.payments.length}명`),
+            h('button', { class: 'btn small', style: 'margin-left:8px', onclick: () => { groups.splice(i, 1); draw(); } }, '빼기')),
+          h('label', { class: 'field' }, '이 파일의 프로그램',
+            h('input', { class: 'input', list: listId, value: g.program, placeholder: programs.length ? '목록에서 고르거나 적어 주세요' : '예: 노래교실 수요반(26.9~12)',
+              onchange: (e) => { g.program = e.target.value.trim(); g.subject = merge.subjectOf(g.program); draw(); } })),
+          h('label', { class: 'field' }, '과목명',
+            h('input', { class: 'input', value: g.subject, placeholder: '프로그램을 고르면 자동으로 채워져요', onchange: (e) => { g.subject = e.target.value.trim(); } })))))
+        : h('p', { class: 'warn-text', style: 'margin:0' }, '아직 없어요 — "프로그램별 기준관리"에서 프로그램마다 받은 파일을 넣어 주세요'),
+      h('datalist', { id: listId }, programs.map((n) => h('option', { value: n }))),
+      programs.length > 0 && h('p', { class: 'help', style: 'margin:0' }, `프로그램목록 ${programs.length}개를 불러왔어요 (프로그램 칸에서 고를 수 있어요)`),
+      msgs.length > 0 && h('div', { class: 'notes' }, msgs.map((m) => h('div', {}, '• ' + m))),
+      merged.length > 0 && h('div', { class: 'box-soft' },
+        h('b', {}, `합친 줄 ${merged.length}개`), ` · 전화번호 찾음 ${found}개`,
+        check ? h('span', { class: 'warn-text' }, ` · 확인 필요 ${check}개`) : '',
+        check ? h('p', { class: 'help', style: 'margin:4px 0 0' }, '확인 필요: 대상자목록에 없거나 같은 이름이 여러 명인 경우예요. 받은 엑셀의 "확인" 칸에 이유가 적혀요.') : null),
+    ].filter((n) => n && n.nodeType));
+  };
+  draw();
+  await modal('국가 사이트 자료 합치기', body, [
+    { label: '닫기', value: false },
+    { label: '합친 엑셀 받기', primary: true, value: () => {
+      if (!people || !groups.length) { msgs.splice(0, msgs.length, '대상자목록과 입금목록을 모두 넣어 주세요.'); draw(); return KEEP_OPEN; }
+      if (groups.some((g) => !g.program)) { msgs.splice(0, msgs.length, '입금목록마다 어느 프로그램인지 적어 주세요.'); draw(); return KEEP_OPEN; }
+      const rows = merge.mergeRows(groups, people.list);
+      const d = dateKey().replace(/-/g, '');
+      download(merge.mergedWorkbook(rows), `입금목록_합본_${d}.xlsx`);
+      saved('합친 엑셀');
+      return true;
+    } },
+  ], { wide: true });
 }
 
 function saveBook() {
